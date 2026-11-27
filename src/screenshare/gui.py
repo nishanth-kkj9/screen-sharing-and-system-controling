@@ -908,8 +908,6 @@ class ViewerWindow:
                                     justify="left")
         self.hint_label.grid(row=1, column=1, sticky="w")
         header.rowconfigure(1, minsize=2 * tkfont.Font(root=root, font=base).metrics("linespace"))
-        header.bind("<Configure>", lambda e: self.hint_label.config(
-            wraplength=max(e.width - 390, 200)))   # room reserved for the buttons
         actions = ttk.Frame(header)
         actions.grid(row=0, column=2, rowspan=2, sticky="e")
         self.request_button = ttk.Button(actions, text="Request Control",
@@ -921,6 +919,10 @@ class ViewerWindow:
         self.disconnect_button = ttk.Button(actions, text="Disconnect",
                                             command=self.on_disconnect, state="disabled")
         self.disconnect_button.pack(side="left")
+        # The hint wraps to the space the buttons really need; a fixed reserve
+        # clipped the text behind them at 150% display scaling.
+        header.bind("<Configure>", lambda e: self.hint_label.config(
+            wraplength=max(e.width - actions.winfo_reqwidth() - 40, 200)))
 
         # 2. Where to connect.
         form = ttk.LabelFrame(root, text="Connect to a Host", padding=8)
@@ -970,6 +972,9 @@ class ViewerWindow:
         self._poll()
         self._poll_frames()
         self.code_entry.focus_set()
+        # At 150% display scaling the header needs more than 720x540; asking Tk for
+        # the real required size keeps the title and hint from being clipped.
+        self._fit_minsize()
 
     # ---------- input binding (only effective while controlling) ----------
 
@@ -1173,6 +1178,15 @@ class ViewerWindow:
             self.screen.clear(transport_view.viewer_empty_text(state))
         self.root.title("Screen Share - Viewer" if idle
                         else "Screen Share - Viewer - %s" % self._host)
+        self._fit_minsize()
+
+    def _fit_minsize(self):
+        """Never clip the header: a longer hint needs more room, more so at 150%
+        display scaling, so the minimum size follows what the layout really asks."""
+        for _ in range(3):              # wraplength depends on width: let it settle
+            self.root.update_idletasks()
+        self.root.minsize(max(720, self.root.winfo_reqwidth()),
+                          max(540, self.root.winfo_reqheight()))
 
     def _on_join_denied(self, reason):
         friendly = {

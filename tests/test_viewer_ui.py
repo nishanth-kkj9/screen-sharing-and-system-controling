@@ -215,6 +215,29 @@ class ViewerWindowTests(unittest.TestCase):
         self.win.screen._draw()
         self.assertEqual(self.win.screen._rect, before)
 
+    def test_minimum_size_never_clips_the_header_at_150_percent(self):
+        """Regression: a fixed 720x540 minimum cut the title and the hint off when
+        Windows reports 150% display scaling. The window is built after the scaling
+        is set, because Tk fonts take their size when they are created."""
+        root = tk.Tk()
+        try:
+            root.withdraw()
+            root.tk.call("tk", "scaling", 2.0)               # 96 dpi * 150%
+            win = self.gui.ViewerWindow(root, lambda ev: C.ViewerClient(ev, "pc"))
+            win.client.state = C.CONTROLLING                 # the longest hint
+            win._on_state(C.CONTROLLING)
+            root.deiconify()                                 # wraplength follows the width
+            root.update()
+            width, height = root.minsize()
+            self.assertGreaterEqual((width, height), (720, 540))
+            self.assertGreaterEqual(width, root.winfo_reqwidth())
+            self.assertGreaterEqual(height, root.winfo_reqheight())
+            win._alive = False
+            for after_id in (win._after_id, win._frames_after_id):
+                root.after_cancel(after_id)
+        finally:
+            root.destroy()
+
 
 if __name__ == "__main__":
     unittest.main()
