@@ -22,7 +22,7 @@ GUI_POLL_MS = 40      # decoded-frame polling (slightly faster than the event qu
 
 # Host window look. Colours only supplement text: every state is also written out.
 STATE_COLORS = {"idle": "#8a8f98", "sharing": "#2e9e4f", "request": "#d98e04",
-                "control": "#2563eb"}
+                "control": "#2563eb", "busy": "#d98e04"}
 ALERT_BG, ALERT_FG = "#fff4ce", "#4d3b00"     # pending control request panel
 
 
@@ -814,14 +814,36 @@ class ScreenCanvas(ttk.Frame):
         self.canvas.pack(fill="both", expand=True)
         self.photo = None            # keep a reference or Tk stops drawing it (8.5)
         self.image = None
+        self.message = ""            # shown on the black area while there is no picture
         self._rect = (0, 0, 1, 1)
+        self._style = ttk.Style(self)
+        self._default_border = self._style.lookup("TFrame", "background") or "#d9d9d9"
+        self._style_name = "ViewerScreen%s.TFrame" % id(self)
 
     def set_image(self, image):
         self.image = image
         self._draw()
 
+    def clear(self, message=""):
+        """Drop the last picture (it would look live) and show `message` instead."""
+        self.image = None
+        self.photo = None
+        self.message = message
+        self._draw()
+
+    def set_border(self, color=None):
+        """Coloured ring around the picture (the frame's own padding), so a glance
+        shows view-only / waiting / controlling. It does not change the picture size."""
+        self._style.configure(self._style_name, background=color or self._default_border)
+        self.configure(style=self._style_name)
+
     def _draw(self):
         if self.image is None:
+            self.canvas.delete("all")
+            if self.message:
+                self.canvas.create_text(
+                    max(self.canvas.winfo_width(), 1) // 2, max(self.canvas.winfo_height(), 1) // 2,
+                    text=self.message, fill="#aab2bd", justify="center", anchor="center")
             return
         cw = max(self.canvas.winfo_width(), 1)
         ch = max(self.canvas.winfo_height(), 1)
@@ -861,22 +883,62 @@ class ViewerWindow:
         self.events = queue.Queue()
         self.client = client_factory(self.events)
         root.title("Screen Share - Viewer")
-        root.minsize(640, 480)
+        root.minsize(720, 540)
+        style = ttk.Style(root)
+        base = tkfont.nametofont("TkDefaultFont")
+        size = abs(int(base.actual("size"))) or 9
+        self._fonts = {"title": tkfont.Font(root=root, family=base.actual("family"),
+                                            size=size + 4, weight="bold")}
+        self._bg = style.lookup("TFrame", "background") or root.cget("background")
+        self._host = ""                 # address typed at Connect, shown in the header
+        self._state = client_mod.DISCONNECTED
 
-        form = ttk.LabelFrame(root, text="Connection", padding=8)
-        form.pack(fill="x", padx=10, pady=6)
-        ttk.Label(form, text="Host IPv4 address:").grid(row=0, column=0, sticky="w")
-        self.host_entry = ttk.Entry(form, width=18)
+        # 1. Status header: what is happening, and the actions that apply right now.
+        header = ttk.Frame(root, padding=(2, 0))
+        header.pack(fill="x", padx=10, pady=(10, 0))
+        header.columnconfigure(1, weight=1)
+        self.state_dot = tk.Canvas(header, width=20, height=20, highlightthickness=0,
+                                   bg=self._bg)
+        self._dot = self.state_dot.create_oval(3, 3, 17, 17, fill=STATE_COLORS["idle"],
+                                               outline="")
+        self.state_dot.grid(row=0, column=0, rowspan=2, padx=(0, 8))
+        self.state_label = ttk.Label(header, text="Not connected", font=self._fonts["title"])
+        self.state_label.grid(row=0, column=1, sticky="w")
+        self.hint_label = ttk.Label(header, text="", foreground="#555555", wraplength=320,
+                                    justify="left")
+        self.hint_label.grid(row=1, column=1, sticky="w")
+        header.rowconfigure(1, minsize=2 * tkfont.Font(root=root, font=base).metrics("linespace"))
+        header.bind("<Configure>", lambda e: self.hint_label.config(
+            wraplength=max(e.width - 390, 200)))   # room reserved for the buttons
+        actions = ttk.Frame(header)
+        actions.grid(row=0, column=2, rowspan=2, sticky="e")
+        self.request_button = ttk.Button(actions, text="Request Control",
+                                         command=self.on_request, state="disabled")
+        self.request_button.pack(side="left")
+        self.release_button = ttk.Button(actions, text="Release Control",
+                                         command=self.on_release, state="disabled")
+        self.release_button.pack(side="left", padx=6)
+        self.disconnect_button = ttk.Button(actions, text="Disconnect",
+                                            command=self.on_disconnect, state="disabled")
+        self.disconnect_button.pack(side="left")
+
+        # 2. Where to connect.
+        form = ttk.LabelFrame(root, text="Connect to a Host", padding=8)
+        form.pack(fill="x", padx=10, pady=(8, 0))
+        ttk.Label(form, text="Host address").grid(row=0, column=0, sticky="w")
+        self.host_entry = ttk.Entry(form, width=20)
         self.host_entry.insert(0, settings.load()["last_host"])
-        self.host_entry.grid(row=0, column=1, padx=6)
-        ttk.Label(form, text="Session code:").grid(row=0, column=2, sticky="w", padx=(10, 0))
-        self.code_entry = ttk.Entry(form, width=10)
-        self.code_entry.grid(row=0, column=3, padx=6)
+        self.host_entry.grid(row=0, column=1, padx=(8, 0))
+        ttk.Label(form, text="Session code").grid(row=0, column=2, sticky="w", padx=(16, 0))
+        self.code_entry = ttk.Entry(form, width=12)
+        self.code_entry.grid(row=0, column=3, padx=(8, 0))
         self.connect_button = ttk.Button(form, text="Connect", command=self.on_connect)
-        self.connect_button.grid(row=0, column=4, padx=(10, 0))
-        self.disconnect_button = ttk.Button(form, text="Disconnect", command=self.on_disconnect,
-                                            state="disabled")
-        self.disconnect_button.grid(row=0, column=5, padx=6)
+        self.connect_button.grid(row=0, column=4, padx=(16, 0))
+        ttk.Label(form, foreground="#555555",
+                  text="Both are shown in the Host window (Connect a Viewer).").grid(
+            row=1, column=0, columnspan=5, sticky="w", pady=(6, 0))
+        for entry in (self.host_entry, self.code_entry):
+            entry.bind("<Return>", lambda event: self.on_connect())
         bar = tk.Menu(root)
         main = tk.Menu(bar, tearoff=False)
         main.add_command(label="Settings...", command=self.on_settings)
@@ -884,26 +946,18 @@ class ViewerWindow:
         root.config(menu=bar)
         self._settings_dialog = None
 
-        self.state_label = ttk.Label(root, text="disconnected",
-                                     font=("TkDefaultFont", 11, "bold"))
-        self.state_label.pack(anchor="w", padx=12)
+        # 3. Footer (packed before the screen so it is never squeezed out): what the keyboard can do.
+        self.footer_label = ttk.Label(
+            root, foreground="#555555", wraplength=680, justify="left",
+            text="Input is sent only while controlling (letters, digits, Enter, Space, "
+                 "Tab, Backspace, Esc, arrows, Shift).")
+        self.footer_label.pack(side="bottom", fill="x", padx=12, pady=(4, 8))
 
+        # 4. The Host's screen.
         self.screen = ScreenCanvas(root)
-        self.screen.pack(fill="both", expand=True, padx=10, pady=6)
+        self.screen.pack(fill="both", expand=True, padx=10, pady=(8, 0))
         self.screen.resize_bind()
-
-        control = ttk.Frame(root, padding=(10, 4))
-        control.pack(fill="x")
-        self.request_button = ttk.Button(control, text="Request Control",
-                                         command=self.on_request, state="disabled")
-        self.request_button.pack(side="left")
-        self.release_button = ttk.Button(control, text="Release Control",
-                                         command=self.on_release, state="disabled")
-        self.release_button.pack(side="left", padx=6)
-        self.hint_label = ttk.Label(
-            control, text="Input is sent only while controlling (letters, digits, "
-                          "Enter, Space, Tab, Backspace, Esc, arrows, Shift).")
-        self.hint_label.pack(side="left", padx=10)
+        self.screen.clear(transport_view.viewer_empty_text(client_mod.DISCONNECTED))
 
         self._bind_input()
 
@@ -915,6 +969,7 @@ class ViewerWindow:
         self._wheel_remainder = 0       # sub-notch wheel delta kept between events (9.7)
         self._poll()
         self._poll_frames()
+        self.code_entry.focus_set()
 
     # ---------- input binding (only effective while controlling) ----------
 
@@ -1003,11 +1058,17 @@ class ViewerWindow:
     # ---------- GUI-thread actions ----------
 
     def on_connect(self):
+        if self.client.state != client_mod.DISCONNECTED:
+            return                              # Enter pressed while already connecting
         host = self.host_entry.get().strip()
-        code = self.code_entry.get().strip()
+        code = self.code_entry.get().strip().upper()   # codes are upper case only (config)
         if not host or not code:
             messagebox.showerror("Connect", "Enter the Host IPv4 address and session code.")
             return
+        self.code_entry.delete(0, "end")
+        self.code_entry.insert(0, code)
+        self._host = host
+        self._apply_state(client_mod.CONNECTING)
         try:                                    # remember the address; never block connecting
             current = settings.load()
             current["last_host"] = host
@@ -1086,17 +1147,32 @@ class ViewerWindow:
     }
 
     def _on_state(self, state):
-        self.state_label.config(text=self.STATE_TEXT.get(state, state))
+        self._apply_state(state)
+
+    def _apply_state(self, state):
+        """Redraw everything that depends on the connection state."""
+        self._state = state
         controlling = state == client_mod.CONTROLLING
-        connected = state in (client_mod.VIEW_ONLY, client_mod.REQUEST_PENDING, controlling)
-        self.connect_button.config(state="disabled" if connected else "normal")
-        self.disconnect_button.config(state="normal" if connected else "disabled")
+        pending = state == client_mod.REQUEST_PENDING
+        idle = state == client_mod.DISCONNECTED
+        kind, headline, hint = transport_view.viewer_header(state, self._host)
+        self.state_label.config(text=headline)
+        self.hint_label.config(text=hint)
+        self.state_dot.itemconfigure(self._dot, fill=STATE_COLORS[kind])
+        self.connect_button.config(state="normal" if idle else "disabled")
+        self.disconnect_button.config(state="disabled" if idle else "normal")
+        for entry in (self.host_entry, self.code_entry):
+            entry.config(state="normal" if idle else "disabled")
         self.request_button.config(
             state="normal" if state == client_mod.VIEW_ONLY else "disabled")
-        pending = state == client_mod.REQUEST_PENDING
         self.release_button.config(
             state="normal" if (controlling or pending) else "disabled",
             text="Cancel Request" if pending else "Release Control")
+        self.screen.set_border(STATE_COLORS[kind] if (controlling or pending) else None)
+        if idle or self.screen.image is None:   # no stale picture after a disconnect
+            self.screen.clear(transport_view.viewer_empty_text(state))
+        self.root.title("Screen Share - Viewer" if idle
+                        else "Screen Share - Viewer - %s" % self._host)
 
     def _on_join_denied(self, reason):
         friendly = {
@@ -1109,6 +1185,7 @@ class ViewerWindow:
         messagebox.showerror("Join denied", friendly)
 
     def _on_connect_failed(self, error):
+        self._apply_state(client_mod.DISCONNECTED)
         messagebox.showerror("Connect", "Could not connect to the Host: %s" % error)
 
     def _on_status(self, msg):
@@ -1118,7 +1195,9 @@ class ViewerWindow:
         messagebox.showerror("Host message", "The Host reported: %s" % reason)
 
     def _on_log(self, message):
-        pass                                    # status label already shows the state
+        notice = transport_view.viewer_notice(message)
+        if notice:                              # e.g. the Host denied or revoked control
+            self.hint_label.config(text=notice)
 
 
 def run_host():

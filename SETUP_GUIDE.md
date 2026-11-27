@@ -187,21 +187,28 @@ set up router port forwarding. The rule is limited to the trusted Private profil
 
 ## 7. Viewer laptop(s) (watch and control)
 
-1. Enter the Host's IPv4 address in **Host IPv4 address** (default `127.0.0.1`
+1. Enter the Host's IPv4 address in **Host address** (default `127.0.0.1`
    is for same-machine testing only).
-2. Enter the **session code** shown on the Host.
-3. Click **Connect**.
+2. Enter the **Session code** shown on the Host (small letters are turned into
+   capitals for you).
+3. Click **Connect** (or press Enter in either box). While connected the two boxes
+   are locked.
 
-The state label below the form shows the current state:
+The heading at the top of the window shows the current state in words, with a
+coloured dot and a line telling you what to do next:
 
-| Label | Meaning |
+| Heading | Meaning (internal state) |
 | --- | --- |
-| `disconnected` | no connection |
-| `connecting` | TCP connect in progress |
-| `authenticating` | JOIN sent, waiting for the Host's JOIN_ACCEPT |
-| `view-only` | frames are arriving; no control |
-| `request pending` | control requested, waiting for the Host |
-| `controlling` | remote input is being sent |
+| `Not connected` | no connection (`disconnected`) |
+| `Connecting to <address>...` | TCP connect in progress (`connecting`) |
+| `Joining <address>...` | JOIN sent, waiting for the Host's JOIN_ACCEPT (`authenticating`) |
+| `Watching <address>` | frames are arriving; no control (`view_only`) |
+| `Waiting for <address> to approve` | control requested, waiting for the Host (`request_pending`); the picture gets an amber border |
+| `You are controlling <address>` | remote input is being sent (`controlling`); the picture gets a blue border |
+
+The buttons at the top right follow the state: **Request Control**, **Release
+Control** (it reads **Cancel Request** while waiting) and **Disconnect**. If the Host
+denies or takes back control, the line under the heading says so.
 
 Notes:
 
@@ -352,7 +359,7 @@ full session (handshake → JOIN/JPEG data → control grant → revoke → FIN)
 | Viewer returns to `disconnected` after Connect | the JOIN was denied or the code was wrong; each attempt is a new connection | enter the current code and click **Connect** again |
 | "The Host already has two Viewers." | two Viewers already connected | close one Viewer |
 | "The Host speaks a different protocol version." | different project versions | use the same code on both laptops |
-| Viewer stays `view-only`, no image | Host not sharing, or capture failing | check the Host Activity box; stop and restart sharing |
+| Viewer stays `Watching ...`, no image | Host not sharing, or capture failing | check the Host Activity box; stop and restart sharing |
 | Remote input does nothing | not `controlling`, allowlist key, or UAC/lock screen | check the state label; only allowlisted keys are forwarded; UAC prompts cannot be controlled |
 | Control stops by itself, Host warns about the fail-safe | Host's physical mouse was moved into a screen corner | move the mouse away; request control again |
 | Remote cursor is offset from the real one | display scaling differs between laptops | the app sets per-monitor DPI awareness; 125% has been verified, other values should be checked on the real Host |

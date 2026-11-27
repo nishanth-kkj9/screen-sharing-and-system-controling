@@ -106,3 +106,58 @@ def host_header(sharing, viewers, pending, active):
             "Viewers watch only. A Viewer must ask for control and you approve it."
     return "sharing", "Sharing - waiting for Viewers", \
         "Give a Viewer the address and session code below."
+
+
+# ---------------------------------------------------------------- Viewer window text
+# State names are the constants of screenshare.client (written out here so this
+# module stays free of imports and testable without Tk).
+VIEWER_DISCONNECTED = "disconnected"
+VIEWER_CONNECTING = "connecting"
+VIEWER_AUTHENTICATING = "authenticating"
+VIEWER_VIEW_ONLY = "view_only"
+VIEWER_REQUEST_PENDING = "request_pending"
+VIEWER_CONTROLLING = "controlling"
+
+
+def viewer_header(state, host=""):
+    """(kind, headline, hint) for the Viewer status header. `kind` picks the colour;
+    the words say the same thing, so colour is never the only signal."""
+    where = host or "the Host"
+    if state == VIEWER_CONNECTING:
+        return "busy", "Connecting to %s..." % where, "Contacting the Host. Press Disconnect to cancel."
+    if state == VIEWER_AUTHENTICATING:
+        return "busy", "Joining %s..." % where, "Checking the session code."
+    if state == VIEWER_VIEW_ONLY:
+        return "sharing", "Watching %s" % where, \
+            "You can see the screen but not control it. Press Request Control to ask the Host."
+    if state == VIEWER_REQUEST_PENDING:
+        return "request", "Waiting for %s to approve" % where, \
+            "The Host must press Approve. Press Cancel Request to withdraw."
+    if state == VIEWER_CONTROLLING:
+        return "control", "You are controlling %s" % where, \
+            "Your mouse and keyboard now act on the Host. Press Release Control to stop."
+    return "idle", "Not connected", \
+        "Enter the Host address and session code, then press Connect."
+
+
+def viewer_notice(message):
+    """Plain-words explanation for the client's log messages that otherwise change the
+    screen silently. Returns None for messages that need no extra explanation."""
+    if message == "control revoked":
+        return "The Host took control back. You are watching only."
+    if message.startswith("control denied"):
+        if "host_rejected" in message:
+            return "The Host declined your request for control."
+        return "Control was not granted (%s)." % message.partition(": ")[2].strip()
+    if message == "connection closed":
+        return "The connection to the Host ended."
+    return None
+
+
+def viewer_empty_text(state):
+    """Text drawn on the black screen area while there is no picture."""
+    if state in (VIEWER_CONNECTING, VIEWER_AUTHENTICATING):
+        return "Connecting..."
+    if state in (VIEWER_VIEW_ONLY, VIEWER_REQUEST_PENDING, VIEWER_CONTROLLING):
+        return "Waiting for the first picture from the Host..."
+    return "No screen yet\n\nEnter the Host address and session code above,\nthen press Connect."
