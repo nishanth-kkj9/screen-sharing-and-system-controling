@@ -9,7 +9,7 @@ Run `python -m unittest discover -s tests` first. Stop any other Host first (por
    only when a peer dies abruptly (process killed, cable pulled), so FIN means an orderly close.
 3. **Acknowledgement and sequence numbers**: click a data segment, show seq/ack/window; point to
    "In flight" and "Send window" on the dashboard.
-4. **Flow control**: on one Viewer: Settings, "Slow Viewer delay" 300, Save, reconnect. The
+4. **Flow control**: on one Viewer: Settings, tick "Slow Viewer delay" (300), Save, reconnect. The
    dashboard's "Frames skipped" rises and App RTT grows for that Viewer only; the other Viewer is
    unaffected. Say: the receiver window fills, TCP slows the sender, our latest-frame slot drops
    old frames.

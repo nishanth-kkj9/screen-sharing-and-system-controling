@@ -232,7 +232,8 @@ class HostWindow:
             self._settings_dialog.lift()
             return
         self._settings_dialog = SettingsDialog(
-            self.root, "Host settings", HOST_SETTING_FIELDS, self._settings_saved)
+            self.root, "Host settings", HOST_SETTING_FIELDS, self._settings_saved,
+            groups=HOST_SETTING_GROUPS, note=HOST_SETTINGS_NOTE)
 
     def _settings_saved(self, saved):
         settings.apply(saved, config)
@@ -438,38 +439,172 @@ class HostWindow:
 
 
 class SettingsDialog(tk.Toplevel):
-    """Edit and save settings. `fields` is a list of (key, label, hint). Values are
-    validated by settings.validate(); the message line shows what is wrong."""
+    """Modal dialog to edit and save settings.
 
-    def __init__(self, parent, title, fields, on_saved):
+    `fields` is a sequence of (key, label, hint). `groups` is an optional sequence of
+    (group title, (keys...)) that splits the fields into titled boxes; without it all
+    fields share one box. Values are checked by settings.validate(); each wrong value
+    shows its message next to its own field, and `message` lists them all.
+    Enter saves, Escape cancels, and the Host/Viewer window behind is blocked
+    while the dialog is open."""
+
+    def __init__(self, parent, title, fields, on_saved, groups=None, note=""):
         super().__init__(parent)
         self.title(title)
         self.resizable(False, False)
         self.transient(parent)
         self._on_saved = on_saved
+        self._parent = parent
+        self._grabbed = False
         self.entries = {}
+        self._hints = {}                    # key -> (label, normal hint text)
+        self._bad = {}                      # key -> the text that failed validation
+        self._order = [key for key, _label, _hint in fields]
+        by_key = {key: (label, hint) for key, label, hint in fields}
         current = settings.load()
-        body = ttk.Frame(self, padding=10)
-        body.pack()
-        for row, (key, label, hint) in enumerate(fields):
-            ttk.Label(body, text=label).grid(row=row, column=0, sticky="w", pady=2)
-            entry = ttk.Entry(body, width=14)
-            entry.insert(0, str(current[key]))
-            entry.grid(row=row, column=1, padx=6)
-            ttk.Label(body, text=hint).grid(row=row, column=2, sticky="w")
-            self.entries[key] = entry
-        self.message = ttk.Label(body, text="", foreground="firebrick", wraplength=420)
-        self.message.grid(row=len(fields), column=0, columnspan=3, sticky="w", pady=(6, 0))
+        body = ttk.Frame(self, padding=(12, 10, 12, 10))
+        body.pack(fill="both", expand=True)
+        body.columnconfigure(0, weight=1)
+        row = 0
+        if note:
+            ttk.Label(body, text=note, foreground="#555555", wraplength=460).grid(
+                row=row, column=0, sticky="w", pady=(0, 8))
+            row += 1
+        for group_title, keys in (groups or ((None, tuple(self._order)),)):
+            box = ttk.LabelFrame(body, text=group_title, padding=8) if group_title \
+                else ttk.Frame(body)
+            box.grid(row=row, column=0, sticky="ew", pady=(0, 8))
+            box.columnconfigure(0, minsize=250)     # same label width in every box
+            box.columnconfigure(2, weight=1)
+            row += 1
+            for line, key in enumerate(keys):
+                self._add_field(box, line, key, by_key[key], current[key])
+        self.message = ttk.Label(body, text="", foreground="firebrick", wraplength=460)
+        self.message.grid(row=row, column=0, sticky="w")
         buttons = ttk.Frame(body)
-        buttons.grid(row=len(fields) + 1, column=0, columnspan=3, sticky="e", pady=(8, 0))
-        ttk.Button(buttons, text="Defaults", command=self.on_defaults).pack(side="left")
-        ttk.Button(buttons, text="Save", command=self.on_save).pack(side="left", padx=6)
-        ttk.Button(buttons, text="Cancel", command=self.destroy).pack(side="left")
+        buttons.grid(row=row + 1, column=0, sticky="ew", pady=(10, 0))
+        buttons.columnconfigure(1, weight=1)
+        ttk.Button(buttons, text="Restore defaults", command=self.on_defaults).grid(
+            row=0, column=0, sticky="w")
+        self.save_button = ttk.Button(buttons, text="Save", default="active",
+                                      command=self.on_save)
+        self.save_button.grid(row=0, column=2, padx=(0, 6))
+        ttk.Button(buttons, text="Cancel", command=self.destroy).grid(row=0, column=3)
+        self.bind("<Return>", self._on_return)
+        self.bind("<Escape>", self._on_escape)
+        self.protocol("WM_DELETE_WINDOW", self.destroy)
+        self.bind("<Map>", self._grab_once)
+        self._center_over(parent)
+        first = self.entries[self._order[0]]
+        first.focus_set()
+
+    # -- building -------------------------------------------------------------------
+
+    def _add_field(self, box, line, key, label_hint, value):
+        label, hint = label_hint
+        pad = {"pady": 3}
+        if key == "slow_viewer_ms":
+            self.slow_var = tk.BooleanVar(value=int(value) > 0)
+            ttk.Checkbutton(box, text=label, variable=self.slow_var,
+                            command=self._slow_toggled).grid(
+                row=line, column=0, columnspan=2, sticky="w", **pad)
+        else:
+            ttk.Label(box, text=label).grid(row=line, column=0, sticky="w", **pad)
+        if key in settings.LIMITS and key not in ("port", "slow_viewer_ms"):
+            low, high = settings.LIMITS[key]
+            entry = ttk.Spinbox(box, from_=low, to=high, increment=1, width=9)
+        else:
+            entry = ttk.Entry(box, width=9 if key in settings.LIMITS else 24)
+        entry.insert(0, str(value))
+        if key == "slow_viewer_ms":
+            entry.grid(row=line, column=2, sticky="w", padx=(8, 8), **pad)
+            hint_col = 3
+        else:
+            entry.grid(row=line, column=1, sticky="w", padx=(8, 8), **pad)
+            hint_col = 2
+        entry.bind("<KeyRelease>", lambda event, k=key: self._clear_error(k))
+        hint_label = ttk.Label(box, text=hint, foreground="#555555")
+        hint_label.grid(row=line, column=hint_col, sticky="w", **pad)
+        self.entries[key] = entry
+        self._hints[key] = (hint_label, hint)
+        if key == "slow_viewer_ms":
+            self._slow_toggled(initial=True)
+
+    def _slow_toggled(self, initial=False):
+        """Checkbox instead of the magic value 0 = off (Microsoft text-box guidance)."""
+        entry = self.entries["slow_viewer_ms"]
+        entry.config(state="normal")
+        if self.slow_var.get():
+            if entry.get().strip() in ("", "0"):
+                entry.delete(0, "end")
+                entry.insert(0, "300")
+        else:
+            entry.delete(0, "end")
+            entry.insert(0, "0")
+            entry.config(state="disabled")
+
+    def _on_return(self, _event=None):
+        self.on_save()
+
+    def _on_escape(self, _event=None):
+        self.destroy()
+
+    def _center_over(self, parent):
+        self.update_idletasks()
+        width, height = self.winfo_reqwidth(), self.winfo_reqheight()
+        x = parent.winfo_rootx() + max((parent.winfo_width() - width) // 2, 20)
+        y = parent.winfo_rooty() + max((parent.winfo_height() - height) // 3, 20)
+        self.geometry("+%d+%d" % (max(x, 0), max(y, 0)))
+
+    def _grab_once(self, _event=None):
+        """Modal: block the window behind. Done when the dialog is first shown, because
+        a grab on a window that is not yet visible fails on some platforms."""
+        if self._grabbed:
+            return
+        try:
+            self.grab_set()
+            self._grabbed = True
+            self.focus_force()                       # keyboard goes to this dialog
+            self.entries[self._order[0]].focus_set() # ...and to its first field
+        except tk.TclError:
+            pass
+
+    # -- errors ---------------------------------------------------------------------
+
+    def _clear_error(self, key):
+        # The key release of the Enter that triggered Save must not wipe the message it
+        # just produced, so the message goes only when the text really changed.
+        if self.entries[key].get() == self._bad.get(key):
+            return
+        label, normal = self._hints[key]
+        label.config(text=normal, foreground="#555555")
+
+    def _show_errors(self, errors):
+        for key in self._order:
+            self._clear_error(key)
+        self._bad = {key: self.entries[key].get() for key in errors}
+        for key, why in errors.items():
+            self._hints[key][0].config(text="! " + why, foreground="firebrick")
+        self.message.config(text="; ".join(
+            "%s %s" % (key.replace("_", " "), errors[key]) for key in self._order
+            if key in errors))
+        first = next(key for key in self._order if key in errors)
+        self.entries[first].focus_set()
+
+    # -- actions --------------------------------------------------------------------
 
     def on_defaults(self):
+        """Fill the fields with the defaults. Nothing is saved until Save is pressed."""
         for key, entry in self.entries.items():
+            entry.config(state="normal")
             entry.delete(0, "end")
             entry.insert(0, str(settings.DEFAULTS[key]))
+            self._clear_error(key)
+        if "slow_viewer_ms" in self.entries:
+            self.slow_var.set(settings.DEFAULTS["slow_viewer_ms"] > 0)
+            self._slow_toggled()
+        self.message.config(text="Defaults filled in. Press Save to keep them.",
+                            foreground="#555555")
 
     def on_save(self):
         values = settings.load()
@@ -477,31 +612,56 @@ class SettingsDialog(tk.Toplevel):
             values[key] = entry.get()
         clean, errors = settings.validate(values)
         if errors:
-            self.message.config(text="; ".join(
-                "%s %s" % (key.replace("_", " "), why) for key, why in sorted(errors.items())))
+            self.message.config(foreground="firebrick")
+            self._show_errors(errors)
             return
         try:
             saved = settings.save(clean)
         except (OSError, ValueError) as exc:
-            self.message.config(text="Could not save: %s" % exc)
+            self.message.config(text="Could not save: %s" % exc, foreground="firebrick")
             return
         self._on_saved(saved)
         self.destroy()
 
+    def destroy(self):
+        if self._grabbed:
+            try:
+                self.grab_release()
+            except tk.TclError:
+                pass
+        super().destroy()
+        try:
+            self._parent.focus_set()
+        except tk.TclError:
+            pass
+
 
 HOST_SETTING_FIELDS = (
-    ("port", "TCP port", "1024-65535 (Viewers must use the same port)"),
+    ("port", "TCP port", "1024-65535, Viewers must use the same port"),
     ("fps", "Frames per second", "1-15"),
-    ("jpeg_quality", "JPEG quality", "30-95 (higher = sharper, more bytes)"),
-    ("max_width", "Max screen width", "320-1920 pixels"),
-    ("max_height", "Max screen height", "240-1080 pixels"),
-    ("max_viewers", "Max Viewers", "1-2"),
+    ("jpeg_quality", "JPEG quality", "30-95, higher = sharper but more data"),
+    ("max_width", "Max screen width (pixels)", "320-1920"),
+    ("max_height", "Max screen height (pixels)", "240-1080"),
+    ("max_viewers", "Maximum Viewers", "1-2"),
 )
+HOST_SETTING_GROUPS = (
+    ("Network", ("port",)),
+    ("Screen quality", ("fps", "jpeg_quality", "max_width", "max_height")),
+    ("Viewers", ("max_viewers",)),
+)
+HOST_SETTINGS_NOTE = "Changes apply the next time you press Start Sharing."
 VIEWER_SETTING_FIELDS = (
-    ("port", "TCP port", "1024-65535 (must match the Host)"),
-    ("viewer_name", "Name shown to Host", "blank = computer name, up to 32 characters"),
-    ("slow_viewer_ms", "Slow Viewer delay (ms)", "0 = off; 200-500 demonstrates flow control"),
+    ("port", "TCP port", "1024-65535, must match the Host"),
+    ("viewer_name", "Name shown to Host", "blank = this computer's name, up to 32 characters"),
+    ("slow_viewer_ms", "Slow Viewer delay (milliseconds)",
+     "tick the box; 200-500 shows flow control"),
 )
+VIEWER_SETTING_GROUPS = (
+    ("Connection", ("port",)),
+    ("Identity", ("viewer_name",)),
+    ("Demonstration", ("slow_viewer_ms",)),
+)
+VIEWER_SETTINGS_NOTE = "Changes apply to the next connection."
 
 
 class TransportDashboard(tk.Toplevel):
@@ -865,7 +1025,8 @@ class ViewerWindow:
             self._settings_dialog.lift()
             return
         self._settings_dialog = SettingsDialog(
-            self.root, "Viewer settings", VIEWER_SETTING_FIELDS, self._settings_saved)
+            self.root, "Viewer settings", VIEWER_SETTING_FIELDS, self._settings_saved,
+            groups=VIEWER_SETTING_GROUPS, note=VIEWER_SETTINGS_NOTE)
 
     def _settings_saved(self, saved):
         import socket as _socket
