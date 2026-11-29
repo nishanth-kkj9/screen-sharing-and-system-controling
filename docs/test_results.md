@@ -610,3 +610,16 @@ never granted. Branch `feat/transport-dashboard`, suite at the time: 127 tests
 | Earlier extension run | App RTT 0.58–1.46 ms, TCP RTT 0.15–0.29 ms, slow Viewer 1759.75 ms per frame / 1743 frames skipped / send window 0 B, pcap report 0 retransmissions |
 | Retransmission with real loss | **`[U]` not measured live** (needs Wi-Fi off 3–5 s or Clumsy on two laptops) |
 
+
+## 10. Network Stack Dashboard (recorded 2026-11-28)
+
+Environment: Linux sandbox, Python 3.12 and 3.10, Tk under Xvfb, real TCP sockets on 127.0.0.1. Windows-only sources were **not** run (see **[U]** list in `docs/DASHBOARD_IMPLEMENTATION.md` section 6).
+
+| Run | Result |
+|---|---|
+| `python -m unittest discover -s tests`, Python 3.12 + Tk | 230 tests OK |
+| same, Python 3.10 + Tk | 230 tests OK |
+| same, no display | 230 run, 20 skipped (GUI), OK |
+| New groups: telemetry 18, system_network 26, netstack_model_view 32, telemetry_wire 11 (real sockets), stack_dashboard_gui 6 | all OK |
+
+Not covered by any automated test: real PowerShell output, IP Helper and Native Wi-Fi calls on Windows, DPI scaling, two real computers, collector CPU cost on the student's laptop.

@@ -15,6 +15,7 @@ from screenshare import config
 from screenshare import protocol
 from screenshare import screen_capture
 from screenshare import tcpstats
+from screenshare import telemetry
 from screenshare.outbox import Outbox
 from screenshare.permissions import PermissionManager
 from screenshare.remote_input import RemoteInput
@@ -58,6 +59,11 @@ class ViewerSession:
         self._ping_id = 0
         self._ping_sent = None             # (id, monotonic time) of the unanswered PING
         self._last_ping = 0.0
+        # Five-layer dashboard telemetry (extension, docs/EXTENSIONS.md). tel_sub: how
+        # often THIS Viewer wants the Host's data; peer_tel: the Viewer's own data.
+        self._tel_lock = threading.Lock()
+        self.tel_sub = telemetry.Subscription()
+        self.peer_tel = telemetry.PeerTelemetry()
 
     @property
     def alive(self):
@@ -205,6 +211,8 @@ class HostServer:
         self._last_frame_size = None
         self._stats_mark = (time.monotonic(), 0, 0)
         self._threads = []
+        self.telemetry_share = True        # False: send {"withheld": true} instead of this PC's details
+        self._tel_interest = 0             # seconds between Viewer telemetry messages we asked for; 0 = off
 
     # ---------------- lifecycle ----------------
 
@@ -321,6 +329,69 @@ class HostServer:
             return
         self._send(session, {"type": "DISCONNECT", "reason": "host_stopped"})
         self._cleanup_session(session, "disconnected by Host")
+
+    @property
+    def frame_size(self):
+        """(width, height) of the last captured frame, or None before the first one."""
+        return self._last_frame_size
+
+    # ---------------- dashboard telemetry (GUI thread; never the capture loop) -------
+
+    def telemetry_set_interest(self, interval):
+        """Ask every telemetry-capable Viewer to send its own machine data every
+        `interval` seconds (0 = stop). Remembered for Viewers that join later."""
+        interval = telemetry.clamp_interval(interval)
+        if interval == self._tel_interest:
+            return
+        self._tel_interest = interval
+        with self._sessions_lock:
+            sessions = [s for s in self._sessions.values() if s.authenticated]
+        for session in sessions:
+            if config.TELEMETRY_FEATURE in session.features:
+                session.outbox.put_control_soft(protocol.encode_json_message(
+                    {"type": "TELEMETRY_SUBSCRIBE", "interval": interval}),
+                    config.TELEMETRY_SOFT_QUEUE_LIMIT)
+
+    def telemetry_peers(self):
+        """One dict per authenticated Viewer for the dashboard controller."""
+        with self._sessions_lock:
+            sessions = [s for s in self._sessions.values() if s.authenticated]
+        out = []
+        for s in sessions:
+            try:
+                local_ip = s.sock.getsockname()[0]
+            except OSError:
+                local_ip = None
+            out.append({"id": s.id, "name": s.display, "peer": "%s:%d" % s.addr[:2],
+                        "peer_ip": s.addr[0], "local_ip": local_ip,
+                        "supported": config.TELEMETRY_FEATURE in s.features,
+                        "sub_interval": s.tel_sub.interval, "tel": s.peer_tel})
+        return out
+
+    def telemetry_push(self, build, now=None):
+        """Send this Host's data to each subscribed Viewer whose interval has elapsed.
+        build(viewer_id) returns the data dict for that Viewer. Best effort: a busy
+        control queue skips the message; it never closes a session. Returns the count sent."""
+        now = time.monotonic() if now is None else now
+        with self._sessions_lock:
+            sessions = [s for s in self._sessions.values() if s.authenticated]
+        sent = 0
+        for s in sessions:
+            if config.TELEMETRY_FEATURE not in s.features:
+                continue
+            with s._tel_lock:
+                if not s.tel_sub.due(now):
+                    continue
+                seq = s.tel_sub.mark_sent(now)
+            data = build(s.id) if self.telemetry_share else {"withheld": True}
+            message = telemetry.fit(telemetry.envelope("host", seq, data))
+            try:
+                payload = protocol.encode_json_message(message)
+            except protocol.ProtocolError:
+                continue
+            if s.outbox.put_control_soft(payload, config.TELEMETRY_SOFT_QUEUE_LIMIT):
+                sent += 1
+        return sent
 
     def status_snapshot(self):
         with self._sessions_lock:
@@ -542,8 +613,11 @@ class HostServer:
                     "screen_width": width,
                     "screen_height": height,
                     "fps": config.TARGET_FPS,
+                    "features": [config.TELEMETRY_FEATURE],   # extension: dashboard telemetry
             }):
                 return False
+            if self._tel_interest and config.TELEMETRY_FEATURE in session.features:
+                self._send(session, {"type": "TELEMETRY_SUBSCRIBE", "interval": self._tel_interest})
             if self._last_frame is not None:
                 session.outbox.put_latest(self._last_frame)   # no blank window (8.2)
             # Only now may the capture loop put frames into this session's slot,
@@ -557,6 +631,11 @@ class HostServer:
     def _dispatch(self, session, msg):
         """Handle one decoded Viewer message. Returns False to end the session."""
         mtype = msg.get("type")
+        if mtype in ("TELEMETRY", "TELEMETRY_SUBSCRIBE"):
+            # Optional dashboard data must never end a sharing session: a malformed or
+            # unwanted telemetry message is ignored (and noted), unlike core messages.
+            self._on_telemetry_message(session, msg)
+            return True
         if protocol.validate_message(msg, protocol.VIEWER_TO_HOST) is not None:
             self._try_send_error(session, "unsupported_message")
             return False
@@ -598,6 +677,41 @@ class HostServer:
                 self._on_failsafe(session)
             return True
         return True
+
+    def _on_telemetry_message(self, session, msg):
+        if config.TELEMETRY_FEATURE not in session.features:
+            return                             # a Viewer that never announced the feature
+        if protocol.validate_message(msg, protocol.VIEWER_TO_HOST) is not None:
+            session.peer_tel.fail("malformed %s message" % msg.get("type"))
+            return
+        if msg["type"] == "TELEMETRY_SUBSCRIBE":
+            with session._tel_lock:
+                session.tel_sub.set(msg["interval"])
+        else:
+            self._on_viewer_telemetry(session, msg)
+
+    def _on_viewer_telemetry(self, session, msg):
+        """Keep the Viewer's own machine data for the dashboard. Only accepted when this
+        Host asked for it, from a Viewer that announced the feature, and at most twice
+        a second, so a misbehaving Viewer cannot make the reader thread busy."""
+        now = time.monotonic()
+        if not self._tel_interest or config.TELEMETRY_FEATURE not in session.features:
+            return
+        last = session.peer_tel.received_at
+        if last is not None and now - last < 0.5:
+            return
+        try:
+            parsed = telemetry.parse_message(msg)
+            if parsed["role"] != "viewer":
+                raise telemetry.TelemetryError("wrong role")
+        except telemetry.TelemetryError as exc:
+            session.peer_tel.fail(str(exc))
+            return
+        except Exception as exc:            # telemetry is optional: whatever it does, never end the session
+            session.peer_tel.fail("unexpected: %s" % type(exc).__name__)
+            return
+        session.peer_tel.interval = self._tel_interest
+        session.peer_tel.update(parsed, now)
 
     def _capture_loop(self, stop_event):
         source = None

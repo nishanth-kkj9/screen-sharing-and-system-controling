@@ -27,6 +27,17 @@ class Outbox:
             self._cond.notify()
             return True
 
+    def put_control_soft(self, item, soft_limit):
+        """Best-effort variant for optional traffic (dashboard telemetry): when
+        soft_limit messages already wait, or the box is closed, the item is simply
+        not queued. Returns False then; the caller must NOT close the session."""
+        with self._cond:
+            if self._closed or len(self._control) >= min(soft_limit, self._max):
+                return False
+            self._control.append(item)
+            self._cond.notify()
+            return True
+
     def put_latest(self, item):
         with self._cond:
             if self._closed:

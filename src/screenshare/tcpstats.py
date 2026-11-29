@@ -14,6 +14,13 @@ import sys
 
 SIO_TCP_INFO = 0xD8000027          # _WSAIORW(IOC_VENDOR, 39) in mstcpip.h
 
+# TCP_INFO_v0.State is the TCPSTATE enum of mstcpip.h, which counts from 0 (CLOSED, LISTEN,
+# SYN_SENT, SYN_RCVD, ESTABLISHED, ...). It is NOT the 1-based MIB_TCP_STATE of tcpmib.h.
+# The numbers follow the documented member order [I partial]; confirm on Windows ([U]).
+TCP_STATES = {0: "CLOSED", 1: "LISTEN", 2: "SYN_SENT", 3: "SYN_RCVD", 4: "ESTABLISHED",
+              5: "FIN_WAIT_1", 6: "FIN_WAIT_2", 7: "CLOSE_WAIT", 8: "CLOSING",
+              9: "LAST_ACK", 10: "TIME_WAIT"}
+
 
 class TcpInfoV0(ctypes.Structure):
     """Field order copied from TCP_INFO_v0 (mstcpip.h). ctypes applies the same
@@ -48,6 +55,18 @@ def parse_windows(buffer):
         "fast_retrans": info.FastRetrans,
         "dup_acks": info.DupAcksIn,
         "timeouts": info.TimeoutEpisodes,
+        # Remaining TCP_INFO_v0 fields (five-layer dashboard). Linux leaves them None.
+        "state": info.State,                  # TCPSTATE number, see TCP_STATES
+        "mss": info.Mss,                      # bytes
+        "conn_ms": info.ConnectionTimeMs,     # connection lifetime, milliseconds
+        "timestamps": bool(info.TimestampsEnabled),
+        "min_rtt_ms": info.MinRttUs / 1000.0,
+        "rcv_wnd": info.RcvWnd,               # bytes
+        "rcv_buf": info.RcvBuf,               # bytes
+        "bytes_out": info.BytesOut,           # socket totals, bytes
+        "bytes_in": info.BytesIn,
+        "reordered": info.BytesReordered,     # bytes
+        "syn_retrans": info.SynRetrans,
     }
 
 
@@ -72,6 +91,9 @@ def parse_linux(buffer):
         "fast_retrans": None,
         "dup_acks": None,
         "timeouts": None,
+        "state": None, "mss": mss, "conn_ms": None, "timestamps": None,
+        "min_rtt_ms": None, "rcv_wnd": None, "rcv_buf": None, "bytes_out": None,
+        "bytes_in": None, "reordered": None, "syn_retrans": None,
     }
 
 

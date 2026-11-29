@@ -8,6 +8,9 @@ The fix task and the approved extension are finished and committed on `feat/tran
 2. Provided reference modules (`protocol.py`, `latest_slot.py`, `outbox.py`, `keymap.py`, `geometry.py`): ask before changing existing code. `demo/transport_demos.py` is never edited.
 3. Automated tests never move the real mouse and never grant control on the student's PC. Stop any running Host before the suite (it uses port 5000).
 
+## Approved extension: Network Stack Dashboard (2026-11-28)
+The student approved the five-layer dashboard and its **telemetry v1** messages (`TELEMETRY`, `TELEMETRY_SUBSCRIBE`, feature-negotiated in JOIN / JOIN_ACCEPT, plus `Outbox.put_control_soft`). This is the only protocol addition; port, header, Viewer limit and runtime packages are unchanged. Rules for further work on it: show only values a source really supplied (otherwise N/A / Not supported / Permission required with a reason, never 0); label scope (session, per_connection, host_wide, interface, wireless_link); never run collection on the capture or TCP threads; add no dependency. Docs: `DASHBOARD_ARCHITECTURE.md` section 0, `docs/DASHBOARD_IMPLEMENTATION.md`, `docs/DASHBOARD_RESEARCH.md`.
+
 ## Tools: use all of them
 Run `opencode2 mcp list` once at the start; skip servers that show failed (obsidian is currently failing). Use the others on every task and say in the report what each showed.
 | Tool | Use |

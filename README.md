@@ -90,9 +90,13 @@ The application is started with `screenshare host` on the sharing laptop and
 
 ## Transport dashboard, settings and tools
 
-The Host window has a **Menu > Transport Dashboard** (per-Viewer App RTT, kernel TCP RTT,
-retransmissions, duplicate ACKs, congestion and send windows, skipped frames, and a
-table matching each TCP feature to its live evidence) and **Menu > Settings...** (port, FPS,
+Both the Host and the Viewer window have a **Menu > Network Stack Dashboard**: five tabs
+(Application, Transport, Network, Data Link, Physical) showing real readings of *this* computer
+and, over the existing connection, of the *other* computer. The Host's Transport tab keeps the
+per-Viewer App RTT, kernel TCP RTT, retransmissions, duplicate ACKs, congestion and send windows,
+skipped frames and the table matching each TCP feature to its live evidence. See
+`docs/DASHBOARD_IMPLEMENTATION.md` (use, wire format, install) and `docs/DASHBOARD_METRICS.md`.
+There is also **Menu > Settings...** (port, FPS,
 JPEG quality, screen size, Viewer limit; Viewers can also set a name and a
 slow-Viewer delay). `tools/pcap_report.py` summarises a Wireshark capture. These are
 extensions to the specification; see `docs/EXTENSIONS.md` and `docs/DEMO_TRANSPORT.md`.

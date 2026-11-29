@@ -18,8 +18,9 @@ Read-only. Windows 10 version 1703 or later: `WSAIoctl(SIO_TCP_INFO)` returning 
 (no administrator rights). Linux (development only): `getsockopt(TCP_INFO)`. Any failure gives
 `None` and the dashboard shows a dash. The program never computes or fakes these numbers.
 
-## 3. Transport dashboard (`transport_view.py`, `gui.TransportDashboard`)
-Host window, Menu > Transport Dashboard. Per Viewer: App RTT, TCP RTT, retransmitted data,
+## 3. Network Stack Dashboard (`stack_dashboard.py`, `stack_controller.py`; was the Transport dashboard)
+Host and Viewer window, Menu > Network Stack Dashboard (five layer tabs, local and remote machine data over the
+existing connection: telemetry v1, see `docs/DASHBOARD_IMPLEMENTATION.md`). The Host's Transport tab keeps the original table. Per Viewer: App RTT, TCP RTT, retransmitted data,
 duplicate ACKs, congestion window, send window, bytes in flight, skipped frames. A second table
 names each TCP feature and shows the live evidence for it.
 

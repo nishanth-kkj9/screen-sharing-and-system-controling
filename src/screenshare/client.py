@@ -11,6 +11,8 @@ import time
 from screenshare import config
 from screenshare import protocol
 from screenshare import screen_capture
+from screenshare import tcpstats
+from screenshare import telemetry
 from screenshare.latest_slot import LatestSlot
 from screenshare.outbox import Outbox
 
@@ -25,7 +27,8 @@ REQUEST_PENDING = "request_pending"
 CONTROLLING = "controlling"
 
 HOST_TO_VIEWER_TYPES = {"JOIN_ACCEPT", "JOIN_DENIED", "STATUS", "CONTROL_GRANTED",
-                        "CONTROL_DENIED", "CONTROL_REVOKED", "ERROR", "DISCONNECT", "PING"}
+                        "CONTROL_DENIED", "CONTROL_REVOKED", "ERROR", "DISCONNECT", "PING",
+                        "TELEMETRY", "TELEMETRY_SUBSCRIBE"}
 
 
 class ViewerClient:
@@ -45,6 +48,23 @@ class ViewerClient:
         self._frame_size = None
         self._reader_thread = None
         self._writer_thread = None
+        self._reset_session_counters()
+        # Five-layer dashboard telemetry (extension, docs/EXTENSIONS.md).
+        self.telemetry_share = True        # False: send {"withheld": true} instead of this PC's details
+        self._tel_interest = 0             # seconds between Host telemetry messages we asked for
+        self._tel_lock = threading.Lock()
+        self.tel_sub = telemetry.Subscription()   # how often the Host wants OUR data
+        self.peer_tel = telemetry.PeerTelemetry()  # the Host's own data
+
+    def _reset_session_counters(self):
+        self.host_name = None
+        self.host_addr = None              # (ip, port) of the Host
+        self.host_features = frozenset()
+        self.connected_at = None
+        self.frames_received = 0
+        self.bytes_received = 0            # JPEG messages incl. the 5-byte header
+        self.bad_frames = 0
+        self.frame_size = None
 
     # ---------------- connection lifecycle ----------------
 
@@ -86,6 +106,11 @@ class ViewerClient:
             self._closed = False
             self.outbox = Outbox(max_control=config.MAX_CONTROL_QUEUE_ITEMS)
             self.image_slot = LatestSlot()
+            self._reset_session_counters()
+            self.host_addr = (host, config.PORT)
+            self.peer_tel.clear()
+            with self._tel_lock:
+                self.tel_sub = telemetry.Subscription()
             self.state = AUTHENTICATING
             stop_event = self._stop_event
             outbox = self.outbox
@@ -102,7 +127,7 @@ class ViewerClient:
         writer.start()
         self._enqueue({"type": "JOIN", "protocol_version": config.PROTOCOL_VERSION,
                       "client_name": self.name, "session_code": session_code,
-                      "features": ["ping"]})   # extension: Host may send PING
+                      "features": ["ping", config.TELEMETRY_FEATURE]})   # extensions: PING, dashboard telemetry
         self._emit("state", self.state)
 
     def disconnect(self, graceful=True):
@@ -200,11 +225,15 @@ class ViewerClient:
                 except protocol.ConnectionClosed:
                     break
                 if mtype == protocol.TYPE_JPEG:
+                    self.bytes_received += len(payload) + protocol.HEADER.size
                     try:
                         image = screen_capture.decode_jpeg_image(payload)
                     except screen_capture.CaptureError:
                         logger.warning("dropped an undecodable frame")
+                        self.bad_frames += 1
                         continue              # drop the frame, do not crash (16)
+                    self.frames_received += 1
+                    self.frame_size = image.size
                     image_slot.put(image)     # LatestSlot, never unbounded (8.5)
                     if config.DEMO_SLOW_VIEWER_MS:
                         # Test-only flow-control demonstration (sections 15, 25.3).
@@ -242,7 +271,24 @@ class ViewerClient:
         if mtype not in HOST_TO_VIEWER_TYPES:
             return False                      # invalid direction/content: drop link
         if mtype == "JOIN_ACCEPT":
+            offered = msg.get("features")
+            self.host_features = frozenset(f for f in offered[:8] if isinstance(f, str)) \
+                if isinstance(offered, list) else frozenset()
+            name = msg.get("host_name")
+            self.host_name = name if isinstance(name, str) else None
+            self.connected_at = time.monotonic()
+            if self._tel_interest and config.TELEMETRY_FEATURE in self.host_features:
+                self._enqueue_soft({"type": "TELEMETRY_SUBSCRIBE", "interval": self._tel_interest})
             self._set_state(VIEW_ONLY, "connected (view-only)")
+            return True
+        if mtype == "TELEMETRY_SUBSCRIBE":
+            if (config.TELEMETRY_FEATURE in self.host_features
+                    and protocol.validate_message(msg, protocol.HOST_TO_VIEWER) is None):
+                with self._tel_lock:
+                    self.tel_sub.set(msg["interval"])
+            return True
+        if mtype == "TELEMETRY":
+            self._on_host_telemetry(msg)
             return True
         if mtype == "JOIN_DENIED":
             self._emit("join_denied", msg.get("reason", "unknown"))
@@ -278,7 +324,103 @@ class ViewerClient:
             return True
         return True
 
+    # ---------------- dashboard telemetry (called from the GUI thread; _on_host_telemetry runs on the reader thread) ----------------
+
+    def _on_host_telemetry(self, msg):
+        """Keep the Host's own machine data. Accepted only when we asked for it, from a
+        Host that announced the feature, and at most twice a second."""
+        now = time.monotonic()
+        if not self._tel_interest or config.TELEMETRY_FEATURE not in self.host_features:
+            return
+        last = self.peer_tel.received_at
+        if last is not None and now - last < 0.5:
+            return
+        try:
+            if protocol.validate_message(msg, protocol.HOST_TO_VIEWER) is not None:
+                raise telemetry.TelemetryError("malformed TELEMETRY")
+            parsed = telemetry.parse_message(msg)
+            if parsed["role"] != "host":
+                raise telemetry.TelemetryError("wrong role")
+        except telemetry.TelemetryError as exc:
+            self.peer_tel.fail(str(exc))
+            return
+        except Exception as exc:            # telemetry is optional: whatever it does, never end the session
+            self.peer_tel.fail("unexpected: %s" % type(exc).__name__)
+            return
+        self.peer_tel.interval = self._tel_interest
+        self.peer_tel.update(parsed, now)
+
+    def telemetry_set_interest(self, interval):
+        """Ask the Host to send its machine data every `interval` seconds (0 = stop)."""
+        interval = telemetry.clamp_interval(interval)
+        if interval == self._tel_interest:
+            return
+        self._tel_interest = interval
+        if self.state in (VIEW_ONLY, REQUEST_PENDING, CONTROLLING) \
+                and config.TELEMETRY_FEATURE in self.host_features:
+            self._enqueue_soft({"type": "TELEMETRY_SUBSCRIBE", "interval": interval})
+
+    def telemetry_peers(self):
+        """The Host as a one-element list (same shape as HostServer.telemetry_peers())."""
+        connected = self.state in (VIEW_ONLY, REQUEST_PENDING, CONTROLLING)
+        if not connected and self.peer_tel.data is None:
+            return []
+        local_ip = None
+        sock = self.sock
+        if connected and sock is not None:
+            try:
+                local_ip = sock.getsockname()[0]
+            except OSError:
+                pass
+        host = self.host_addr or (None, None)
+        return [{"id": "host", "name": self.host_name or host[0] or "Host",
+                 "peer": "%s:%s" % host if host[0] else None, "peer_ip": host[0], "local_ip": local_ip,
+                 "supported": config.TELEMETRY_FEATURE in self.host_features, "connected": connected,
+                 "sub_interval": self.tel_sub.interval, "tel": self.peer_tel}]
+
+    def telemetry_push(self, build, now=None):
+        """Send this Viewer's data to the Host when it subscribed and the interval is up.
+        Best effort; never closes the connection. Returns the number of messages queued."""
+        now = time.monotonic() if now is None else now
+        outbox = self.outbox
+        if (outbox is None or self.state not in (VIEW_ONLY, REQUEST_PENDING, CONTROLLING)
+                or config.TELEMETRY_FEATURE not in self.host_features):
+            return 0
+        with self._tel_lock:
+            if not self.tel_sub.due(now):
+                return 0
+            seq = self.tel_sub.mark_sent(now)
+        data = build("host") if self.telemetry_share else {"withheld": True}
+        message = telemetry.fit(telemetry.envelope("viewer", seq, data))
+        try:
+            payload = protocol.encode_json_message(message)
+        except protocol.ProtocolError:
+            return 0
+        return 1 if outbox.put_control_soft(payload, config.TELEMETRY_SOFT_QUEUE_LIMIT) else 0
+
+    def app_snapshot(self):
+        """Viewer-side application facts for the dashboard (real counters, no guesses)."""
+        connected = self.state in (VIEW_ONLY, REQUEST_PENDING, CONTROLLING)
+        local = None
+        if connected and self.sock is not None:
+            try:
+                local = "%s:%s" % self.sock.getsockname()[:2]
+            except OSError:
+                pass
+        return {"state": self.state, "connected": connected, "local": local,
+                "host": "%s:%s" % self.host_addr if self.host_addr else None,
+                "seconds": time.monotonic() - self.connected_at if self.connected_at else None,
+                "frames": self.frames_received, "bytes": self.bytes_received,
+                "bad_frames": self.bad_frames, "frame_size": self.frame_size,
+                "tcp": tcpstats.read(self.sock) if connected and self.sock is not None else None}
+
     # ---------------- helpers ----------------
+
+    def _enqueue_soft(self, message_dict):
+        """Optional traffic: skipped, never fatal, when the control queue is busy."""
+        if self.outbox is not None:
+            self.outbox.put_control_soft(protocol.encode_json_message(message_dict),
+                                         config.TELEMETRY_SOFT_QUEUE_LIMIT)
 
     def _enqueue(self, message_dict):
         if self.outbox is None:
@@ -297,6 +439,11 @@ class ViewerClient:
         with self._lock:
             if sock is not None and sock is not self.sock:
                 return                        # a worker from an older connection
+            if sock is not None and self.state == CONNECTING:
+                # The previous connection's reader finishing its teardown while the
+                # new one is still dialling: self.sock is not replaced until the
+                # connect() returns, so the identity check above cannot catch it.
+                return
             if self._closed:
                 return
             self._closed = True

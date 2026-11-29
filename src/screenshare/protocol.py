@@ -93,10 +93,12 @@ ERROR_REASONS = frozenset({"unsupported_message", "invalid_input"})
 
 VIEWER_TO_HOST_TYPES = frozenset({
     "JOIN", "CONTROL_REQUEST", "CONTROL_RELEASE", "MOUSE_MOVE", "MOUSE_BUTTON",
-    "SCROLL", "KEY_DOWN", "KEY_UP", "DISCONNECT", "PONG"})
+    "SCROLL", "KEY_DOWN", "KEY_UP", "DISCONNECT", "PONG",
+    "TELEMETRY", "TELEMETRY_SUBSCRIBE"})
 HOST_TO_VIEWER_TYPES = frozenset({
     "JOIN_ACCEPT", "JOIN_DENIED", "STATUS", "CONTROL_GRANTED", "CONTROL_DENIED",
-    "CONTROL_REVOKED", "DISCONNECT", "ERROR", "PING"})
+    "CONTROL_REVOKED", "DISCONNECT", "ERROR", "PING",
+    "TELEMETRY", "TELEMETRY_SUBSCRIBE"})
 
 _STR = (str,)
 _INT = (int,)
@@ -121,6 +123,11 @@ REQUIRED_FIELDS = {
     "ERROR": (("reason", _STR),),
     "PING": (("id", _INT),),            # extension: docs/EXTENSIONS.md
     "PONG": (("id", _INT),),
+    # Five-layer dashboard extension (docs/EXTENSIONS.md). Both directions. Only sent
+    # between peers that both announced the "telemetry" feature; the content of "data"
+    # is checked by telemetry.parse_message(), not here.
+    "TELEMETRY_SUBSCRIBE": (("interval", _INT),),
+    "TELEMETRY": (("version", _INT), ("seq", _INT), ("role", _STR), ("data", (dict,))),
 }
 
 

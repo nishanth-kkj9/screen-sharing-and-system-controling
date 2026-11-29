@@ -21,20 +21,41 @@ class ReasonLists(unittest.TestCase):
         self.assertEqual(P.ERROR_REASONS, frozenset({"unsupported_message", "invalid_input"}))
 
 
+# Valid in both directions: DISCONNECT, and the dashboard telemetry pair (extension).
+SHARED = {"DISCONNECT", "TELEMETRY", "TELEMETRY_SUBSCRIBE"}
+
+
 class Directions(unittest.TestCase):
     def test_viewer_messages_accepted_only_viewer_to_host(self):
-        for mtype in P.VIEWER_TO_HOST_TYPES - {"DISCONNECT"}:
+        for mtype in P.VIEWER_TO_HOST_TYPES - SHARED:
             msg = {"type": mtype}
             msg.update(self._fields(mtype))
             self.assertIsNone(P.validate_message(msg, V2H), mtype)
             self.assertEqual(P.validate_message(msg, H2V), "unsupported_message", mtype)
 
     def test_host_messages_accepted_only_host_to_viewer(self):
-        for mtype in P.HOST_TO_VIEWER_TYPES - {"DISCONNECT"}:
+        for mtype in P.HOST_TO_VIEWER_TYPES - SHARED:
             msg = {"type": mtype}
             msg.update(self._fields(mtype))
             self.assertIsNone(P.validate_message(msg, H2V), mtype)
             self.assertEqual(P.validate_message(msg, V2H), "unsupported_message", mtype)
+
+    def test_telemetry_messages_are_valid_in_both_directions_with_typed_fields(self):
+        good = {"TELEMETRY_SUBSCRIBE": {"interval": 2},
+                "TELEMETRY": {"version": 1, "seq": 3, "role": "host", "data": {}}}
+        for mtype, fields in good.items():
+            msg = dict(fields, type=mtype)
+            for direction in (V2H, H2V):
+                self.assertIsNone(P.validate_message(msg, direction), mtype)
+            for name in fields:                          # a missing field is invalid
+                broken = dict(msg)
+                del broken[name]
+                self.assertEqual(P.validate_message(broken, V2H), "unsupported_message", name)
+        for bad in ({"interval": "2"}, {"interval": True}, {"interval": 2.5}):
+            self.assertEqual(P.validate_message(dict(bad, type="TELEMETRY_SUBSCRIBE"), V2H),
+                             "unsupported_message", bad)
+        self.assertEqual(P.validate_message({"type": "TELEMETRY", "version": 1, "seq": 1,
+                                             "role": "host", "data": []}, H2V), "unsupported_message")
 
     def test_disconnect_is_allowed_in_both_directions(self):
         for direction in (V2H, H2V):
@@ -54,7 +75,8 @@ class Directions(unittest.TestCase):
             "screen_height": 720, "fps": 5, "reason": "host_revoked",
             "viewer_count": 2, "active_controller": None, "pending_requester": None,
             "x": 0.5, "y": 0.5, "button": "left", "action": "down", "amount": 1,
-            "key": "enter", "id": 7,
+            "key": "enter", "id": 7, "interval": 2, "version": 1, "seq": 1, "role": "host",
+            "data": {},
         }
         return {name: sample[name] for name, _types in P.REQUIRED_FIELDS.get(mtype, ())}
 

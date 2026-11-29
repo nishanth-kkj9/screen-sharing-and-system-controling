@@ -65,7 +65,7 @@ STEPS = (
      "filter": "tcp.flags.syn == 1 || tcp.flags.fin == 1",
      "check": _c_manual("Proof is in Wireshark: SYN, SYN-ACK, ACK and FIN/ACK.")},
     {"title": "3. Acknowledgement and sequence numbers",
-     "do": "Click one data segment in Wireshark; keep the Transport Dashboard open.",
+     "do": "Click one data segment in Wireshark; keep the Network Stack Dashboard (Transport tab) open.",
      "say": "The receiver ACKs bytes; 'In flight' is sent-but-unacknowledged data.",
      "filter": "tcp.port == 5000 && tcp.len > 0", "check": _c_ack},
     {"title": "4. Flow control",

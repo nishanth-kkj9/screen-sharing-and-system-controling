@@ -24,6 +24,22 @@ JOIN_TIMEOUT = 10.0                # seconds until JOIN_ACCEPT is sent (section 
 PING_INTERVAL = 1.0                # Host -> Viewer PING period (extension, docs/EXTENSIONS.md)
 PING_TIMEOUT = 5.0                 # an unanswered PING is forgotten after this long
 
+# Five-layer dashboard telemetry (extension, docs/EXTENSIONS.md). Both sides send only
+# their OWN machine's data, and only after the peer asked for it with TELEMETRY_SUBSCRIBE.
+TELEMETRY_FEATURE = "telemetry"    # announced in JOIN (Viewer) and JOIN_ACCEPT (Host) "features"
+TELEMETRY_VERSION = 1              # bump on an incompatible change of the data layout
+TELEMETRY_MIN_INTERVAL = 1         # seconds; 0 in a TELEMETRY_SUBSCRIBE means "stop"
+TELEMETRY_MAX_INTERVAL = 10
+TELEMETRY_DEFAULT_INTERVAL = 2
+TELEMETRY_MAX_BYTES = 40 * 1024    # encoded data, well under MAX_JSON_BYTES (64 KiB)
+TELEMETRY_SOFT_QUEUE_LIMIT = 16    # skip a telemetry send when this many control messages wait
+# Local collector (system_network.py): base periods in seconds. The collector slows
+# itself down when a PowerShell batch takes long, so it can never hog the CPU.
+COLLECT_LINK_PERIOD = 5.0          # adapter status/counters, TCP table for the app port
+COLLECT_CONFIG_PERIOD = 30.0       # addresses, routes, neighbours, DNS, UDP endpoints
+COLLECT_API_PERIOD = 5.0           # IP Helper counters, Native Wi-Fi
+COLLECT_POWERSHELL_TIMEOUT = 12.0  # hard limit for one PowerShell batch
+
 SESSION_CODE_LENGTH = 8
 SESSION_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 CLIENT_NAME_MAX_LENGTH = 32

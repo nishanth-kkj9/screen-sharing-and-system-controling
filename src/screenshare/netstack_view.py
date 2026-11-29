@@ -1,0 +1,284 @@
+"""Text and catalogue for the five-layer dashboard (pure, no Tk, unit-tested).
+
+* LAYERS      - the five tabs: PDU name, what the tab can and cannot show.
+* METRIC_INFO - the meaning of every metric id (shown in the tooltip and the export).
+* value_text / status_text / freshness_text / table_cell - how values appear on screen.
+
+A value the source could not supply is shown as a word ("N/A", "Not supported",
+"Permission required", "Measuring...") with the reason, never as 0."""
+from screenshare import telemetry as tm
+from screenshare.transport_view import DASH, format_duration
+
+# (key, tab title, PDU, what it shows, what it cannot show)
+LAYERS = (
+    ("application", "Application", "message (JSON / JPEG)",
+     "The screen-sharing client-server protocol: sessions, frames, throughput, PING/PONG round trip.",
+     "HTTP, FTP, e-mail, DNS, TELNET and SSH are not used by this application; they need a separate demonstration."),
+    ("transport", "Transport", "TCP segment / UDP datagram",
+     "Kernel TCP evidence per connection (RTT, windows, retransmissions) and host-wide TCP/UDP counters.",
+     "Congestion window is sender state kept by the operating system; it is not a field of ordinary packets."),
+    ("network", "Network", "IP packet (datagram)",
+     "IP addresses, gateway, MTU, routing table, ARP/neighbour cache and IP counters of this computer.",
+     "A route table does not prove RIP, OSPF or BGP; routing algorithms are shown in a simulator."),
+    ("datalink", "Data Link", "frame",
+     "Interface identity, MAC address, link state and per-interface traffic, error and discard counters.",
+     "CRC-CCITT, HDLC, PPP and CSMA/CD are not adapter counters; frame headers need a packet capture."),
+    ("physical", "Physical", "bits / signal",
+     "Medium, adapter hardware, negotiated link rate and, on Wi-Fi, SSID, PHY type, signal quality and channel.",
+     "No waveform, cable type, modulation or channel occupancy: Windows does not expose them."),
+)
+LAYER_ORDER = tuple(l[0] for l in LAYERS)
+LAYER_TITLE = {l[0]: l[1] for l in LAYERS}
+
+# The encapsulation strip (protocol layering). A teaching model, not telemetry.
+ENCAPSULATION = ("Application data", "TCP segment", "IP packet", "Link frame", "Bits on the medium")
+
+SCOPE_TEXT = {
+    "application": "this application's own work",
+    "session": "this application's connection or session",
+    "per_connection": "one TCP connection",
+    "host_wide": "the whole computer (all programs)",
+    "interface": "one network interface (all its traffic)",
+    "wireless_link": "the Wi-Fi association (driver report)",
+}
+
+STATUS_TEXT = {
+    tm.AVAILABLE: "", tm.PENDING: "Measuring...", tm.UNSUPPORTED: "Not supported",
+    tm.PERMISSION: "Permission required", tm.UNAVAILABLE: "N/A", tm.DISCONNECTED: "Not connected",
+    tm.ERROR: "Error",
+}
+
+LAYER_STATUS_TEXT = {"ok": "all values available", "partial": "some values unavailable",
+                     "unavailable": "no values available", "error": "error"}
+
+METRIC_INFO = {
+    "app.state": "Whether the Host is sharing, or the state of the Viewer connection.",
+    "app.port": "TCP port the Host listens on (fixed by the project).",
+    "app.viewers": "Viewers that have completed JOIN.",
+    "app.controller": "Which Viewer, if any, currently controls this PC, or has asked to.",
+    "app.frames": "JPEG frames written to (Host) or read from (Viewer) the TCP connection.",
+    "app.bytes": "Bytes of those JPEG messages including the 5-byte header.",
+    "app.fps": "Frames per second moved over the connection (all Viewers together on the Host).",
+    "app.kibs": "Frame data per second, in KiB (1024 bytes). Application payload, not link traffic.",
+    "app.frame_size": "Pixel size of the captured (Host) or decoded (Viewer) frame.",
+    "app.skipped": "Frames the Host replaced in a Viewer's latest-frame slot because the Viewer was too slow.",
+    "app.rtt": "Highest PING/PONG round trip among Viewers. Includes the Viewer's processing time.",
+    "app.host": "Address and port of the Host this Viewer is connected to.",
+    "app.local": "This Viewer's own address and port on that connection.",
+    "app.connected": "Time since the connection was established.",
+    "app.bad_frames": "JPEG frames the Viewer could not decode and dropped.",
+    "tcp.tracked": "Viewer sockets whose kernel TCP_INFO could be read.",
+    "tcp.state": "TCP state machine state of this connection (RFC 9293).",
+    "tcp.mss": "Largest TCP payload per segment negotiated for this connection.",
+    "tcp.rtt": "Smoothed round-trip time estimated by the TCP stack from acknowledgements.",
+    "tcp.min_rtt": "Smallest round-trip time seen on this connection.",
+    "tcp.cwnd": "Congestion window: how much data the sender may have unacknowledged, chosen by congestion control.",
+    "tcp.snd_wnd": "Send window: the receiver's advertised window (flow control).",
+    "tcp.rcv_wnd": "Receive window this side advertises to the peer (flow control).",
+    "tcp.rcv_buf": "Size of this side's receive buffer.",
+    "tcp.in_flight": "Bytes sent but not yet acknowledged.",
+    "tcp.retrans": "Bytes TCP had to send again (error control).",
+    "tcp.fast_retrans": "Retransmissions triggered by duplicate ACKs instead of a timeout.",
+    "tcp.dup_acks": "Duplicate acknowledgements received (a sign of loss or reordering).",
+    "tcp.timeouts": "Times the retransmission timer expired.",
+    "tcp.reordered": "Bytes that arrived out of order.",
+    "tcp.syn_retrans": "SYN segments sent again while opening the connection.",
+    "tcp.bytes_out": "Bytes this socket has sent (kernel counter, includes retransmissions only if the OS counts them).",
+    "tcp.bytes_in": "Bytes this socket has received.",
+    "tcp.conn_ms": "How long the kernel says this connection has existed.",
+    "tcp.timestamps": "Whether the TCP timestamp option is in use on this connection.",
+    "tcpw.curr_estab": "Connections currently in ESTABLISHED (or CLOSE_WAIT) state on this computer.",
+    "tcpw.active_opens": "Connections this computer started (SYN sent).",
+    "tcpw.passive_opens": "Connections this computer accepted.",
+    "tcpw.attempt_fails": "Connection attempts that failed.",
+    "tcpw.estab_resets": "Established connections that were reset.",
+    "tcpw.in_segs": "TCP segments received, all programs.",
+    "tcpw.out_segs": "TCP segments sent, all programs.",
+    "tcpw.retrans_segs": "TCP segments retransmitted, all programs.",
+    "tcpw.in_errs": "TCP segments received with errors (for example a bad checksum).",
+    "tcpw.out_rsts": "TCP segments sent with the RST flag.",
+    "udpw.in_datagrams": "UDP datagrams delivered to programs on this computer.",
+    "udpw.out_datagrams": "UDP datagrams sent by programs on this computer.",
+    "udpw.no_ports": "UDP datagrams received for a port nobody listens on.",
+    "udpw.in_errors": "UDP datagrams received with errors.",
+    "ip4.in_receives": "IPv4 datagrams received on all interfaces, including those later discarded.",
+    "ip4.out_requests": "IPv4 datagrams that local programs asked to send.",
+    "ip4.in_delivers": "IPv4 datagrams passed up to a transport protocol.",
+    "ip4.forw_datagrams": "IPv4 datagrams forwarded to another host (routing). Normally 0 on a PC.",
+    "ip4.in_hdr_errors": "Datagrams dropped for a bad IP header (version, checksum, length).",
+    "ip4.in_addr_errors": "Datagrams dropped because the destination address was not valid for this computer.",
+    "ip4.in_unknown_protos": "Datagrams for a protocol this computer does not support.",
+    "ip4.in_discards": "Datagrams discarded although valid (for example no buffer space).",
+    "ip4.out_discards": "Outgoing datagrams discarded although valid.",
+    "ip4.out_no_routes": "Datagrams discarded because no route to the destination was found.",
+    "ip4.reasm_oks": "Fragmented datagrams successfully put back together.",
+    "ip4.reasm_fails": "Datagrams that could not be reassembled.",
+    "ip4.frag_oks": "Datagrams successfully fragmented to fit an MTU.",
+    "ip4.frag_fails": "Datagrams that needed fragmentation but could not be fragmented.",
+    "net.gateway": "Next hop of the best default route (0.0.0.0/0): where non-local traffic is sent.",
+    "net.local_ip": "Local IP address of the application's TCP connection.",
+    "net.mtu": "Largest IP packet the interface sends without fragmentation.",
+    "net.dhcp": "Whether the IPv4 address of the interface comes from DHCP.",
+    "net.dns": "DNS servers configured on the interface.",
+    "dl.adapter": "Network interface that carries the connection.",
+    "dl.mac": "Link-layer (MAC) address of the interface.",
+    "dl.state": "Operational status of the interface as reported by the driver.",
+    "dl.mtu": "Maximum frame payload of the adapter.",
+    "dl.rx_bytes": "Bytes received by this interface since it came up (all traffic).",
+    "dl.tx_bytes": "Bytes sent by this interface since it came up (all traffic).",
+    "dl.rx_packets": "Packets received by this interface (all traffic).",
+    "dl.tx_packets": "Packets sent by this interface (all traffic).",
+    "dl.rx_errors": "Received packets the driver counted as errors. Not a CRC-CCITT measurement.",
+    "dl.tx_errors": "Packets that failed to transmit.",
+    "dl.rx_discards": "Received packets the driver dropped although they were error-free.",
+    "dl.tx_discards": "Outgoing packets dropped although they were error-free.",
+    "phy.adapter": "Adapter model as named by its driver.",
+    "phy.medium": "Physical medium type reported by the driver (NdisPhysicalMedium).",
+    "phy.kind": "Whether the adapter is real hardware or software (virtual, VPN, WSL, Hyper-V).",
+    "phy.link": "Whether the driver reports a connected medium.",
+    "phy.rx_rate": "Negotiated receive link rate. A capability of the link, not the throughput achieved.",
+    "phy.tx_rate": "Negotiated transmit link rate. A capability of the link, not the throughput achieved.",
+    "phy.duplex": "Whether the link can send and receive at the same time.",
+    "phy.ssid": "Name of the Wi-Fi network this adapter is associated with.",
+    "phy.wlan_state": "Native Wi-Fi interface state (connected, disconnected, ...).",
+    "phy.phy": "Radio standard in use (802.11n, ac, ax, ...) as reported by the driver.",
+    "phy.quality": "Driver's link quality, 0 to 100; 0 is about -100 dBm and 100 about -50 dBm.",
+    "phy.rssi": "Signal strength derived from the quality figure; an approximation, not a radio measurement.",
+    "phy.channel": "Wi-Fi channel number.",
+    "phy.rx_kbps": "Wi-Fi receive rate negotiated with the access point.",
+    "phy.tx_kbps": "Wi-Fi transmit rate negotiated with the access point.",
+}
+
+
+def meaning(metric_id):
+    if metric_id in METRIC_INFO:
+        return METRIC_INFO[metric_id]
+    if metric_id.endswith("_rate") and metric_id[:-5] in METRIC_INFO:
+        return "Per-second rate computed from two samples of: " + METRIC_INFO[metric_id[:-5]]
+    return ""
+
+
+# ------------------------------------------------------------------ formatting
+
+def _group(number):
+    return "{:,}".format(number)
+
+
+def fmt_bytes_value(value):
+    if value < 1024:
+        return "%d B" % value
+    if value < 1024 * 1024:
+        return "%.1f KiB" % (value / 1024.0)
+    if value < 1024 ** 3:
+        return "%.2f MiB" % (value / 1024.0 ** 2)
+    return "%.2f GiB" % (value / 1024.0 ** 3)
+
+
+def value_text(m):
+    """(big_text, unit_text) for a metric card. Unavailable metrics show a status word."""
+    if m["status"] != tm.AVAILABLE or m["value"] is None:
+        return STATUS_TEXT.get(m["status"], "N/A") or "N/A", ""
+    value, unit = m["value"], m["unit"]
+    if isinstance(value, bool):
+        return ("yes" if value else "no"), ""
+    if isinstance(value, str):
+        return value, unit if unit not in ("", "address", "address:port") else ""
+    if unit == "TCP port":
+        return str(value), "TCP port"            # a port number is an identifier: no thousands separator
+    if unit == "bytes":
+        return fmt_bytes_value(value), ""
+    if unit == "bytes/s":
+        return fmt_bytes_value(value), "/s"
+    if unit == "s":
+        return format_duration(value), ""
+    if unit == "ms":
+        return "%.2f" % value, "ms"
+    if unit in ("Mbit/s", "KiB/s", "frames/s"):
+        return "%.1f" % value, unit
+    if unit.endswith("/s"):
+        return "%.1f" % value, unit
+    if isinstance(value, float):
+        return "%.1f" % value, unit
+    return _group(value), unit
+
+
+def status_text(m):
+    return STATUS_TEXT.get(m["status"], "")
+
+
+def metric_tooltip(m):
+    lines = [m["label"]]
+    info = meaning(m["id"])
+    if info:
+        lines.append(info)
+    lines.append("Unit: %s" % (m["unit"] or "-"))
+    lines.append("Source: %s" % (m["source"] or "-"))
+    lines.append("Scope: %s" % SCOPE_TEXT.get(m["scope"], m["scope"] or "-"))
+    if m["status"] != tm.AVAILABLE:
+        lines.append("Status: %s%s" % (m["status"], " - " + m["reason"] if m.get("reason") else ""))
+    return "\n".join(lines)
+
+
+def table_cell(value):
+    if value is None:
+        return DASH
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, float):
+        return ("%.2f" % value).rstrip("0").rstrip(".")
+    if isinstance(value, int):
+        return _group(value) if abs(value) >= 10000 else str(value)
+    return str(value)
+
+
+def table_rows(tab):
+    return [tuple(table_cell(c) for c in row) for row in tab["rows"]]
+
+
+def freshness_text(state, age):
+    """'Live - updated 1.2 s ago' etc. `state` is PeerTelemetry.freshness() or 'local'."""
+    if state == "none":
+        return "Waiting for first data"
+    if state == "local":
+        return "Live - this computer"
+    ago = "%.0f s ago" % age if age is not None and age >= 10 else "%.1f s ago" % (age or 0.0)
+    return ("Live - updated " if state == "live" else "Stale - last update ") + ago
+
+
+def layer_summary(layer):
+    """'12 of 14 values available' for the tab badge."""
+    total = len(layer["metrics"])
+    have = sum(1 for m in layer["metrics"] if m["status"] == tm.AVAILABLE)
+    return "%d of %d values available" % (have, total) if total else "tables only"
+
+
+def export_text(title, data, freshness=None):
+    """Plain-text evidence for one machine: every metric with value, unit, source,
+    scope and status. Used by the Copy button so a viva answer can quote real numbers."""
+    out = [title]
+    meta = data.get("meta", {})
+    out.append("Computer: %s   Platform: %s   Interface: %s" % (
+        meta.get("computer", "?"), meta.get("platform", "?"), meta.get("interface") or "-"))
+    if freshness:
+        out.append(freshness)
+    for key, title_, pdu, shows, cannot in LAYERS:
+        layer = data["layers"].get(key)
+        out.append("")
+        out.append("== %s layer (PDU: %s) ==" % (title_, pdu))
+        if layer is None:
+            out.append("  no data")
+            continue
+        for m in layer["metrics"]:
+            text, unit = value_text(m)
+            line = "  %-38s %s %s" % (m["label"] + ":", text, unit)
+            line = line.rstrip() + "   [%s; scope: %s; unit: %s" % (m["source"], m["scope"], m["unit"] or "-")
+            if m["status"] != tm.AVAILABLE:
+                line += "; status: %s" % m["status"] + (" - " + m["reason"] if m.get("reason") else "")
+            out.append(line + "]")
+        for name, tab in layer["tables"].items():
+            out.append("  Table %s: %s" % (name, " | ".join(tab["columns"])))
+            for row in table_rows(tab):
+                out.append("    " + " | ".join(row))
+        for note in layer["notes"]:
+            out.append("  Note: " + note)
+    return "\n".join(out)

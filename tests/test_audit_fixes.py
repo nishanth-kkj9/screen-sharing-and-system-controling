@@ -294,5 +294,24 @@ class Def6_StatsAfterLastViewerLeaves(HostCase):
                         "Host GUI never told that the last Viewer left")
 
 
+class Def7_ReconnectDuringTeardown(unittest.TestCase):
+    """Regression: pressing Connect right after Disconnect could cancel the new
+    connection. connect() only installs the new socket after the dialling returns,
+    so the old reader's teardown still matched self.sock and set the client back
+    to DISCONNECTED, which made connect() close the new socket silently."""
+
+    def test_old_reader_teardown_during_connect_does_not_cancel_it(self):
+        c = client_mod.ViewerClient(queue.Queue(), "V")
+        old = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            c.sock = old
+            c.state = client_mod.CONNECTING          # dialling: new socket not installed yet
+            c._on_connection_lost(old)               # the previous connection finishing
+            self.assertEqual(c.state, client_mod.CONNECTING)
+            self.assertFalse(c._closed)
+        finally:
+            old.close()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -39,6 +39,8 @@ class GuiSmoke(unittest.TestCase):
     def tearDown(self):
         for w in self.windows:                      # stop the polling timers before destroy
             w._alive = False
+            if getattr(w, "stack", None) is not None:
+                w.stack.shutdown()                  # what the real window does on close
             for name in ("_after_id", "_frames_after_id"):
                 after_id = getattr(w, name, None)
                 if after_id is not None:
@@ -138,7 +140,7 @@ class GuiSmoke(unittest.TestCase):
         self.assertEqual(menu.entrycget(0, "label"), "Menu")
         main = menu.nametowidget(menu.entrycget(0, "menu"))
         self.assertEqual([main.entrycget(i, "label") for i in range(main.index("end") + 1)],
-                         ["Demo", "Transport Dashboard", "Settings..."])
+                         ["Demo", "Network Stack Dashboard", "Settings..."])
         demo = main.nametowidget(main.entrycget(0, "menu"))
         self.assertEqual(demo.entrycget(0, "label"), "Demo guide (6 steps)...")
         win.on_demo()
@@ -186,6 +188,7 @@ def _menus_replace_buttons(self):
             self.assertNotIn("Settings...", [w.cget("text") for w in _all_widgets(root2)
                                               if w.winfo_class() == "TButton"])
             viewer._alive = False
+            viewer.stack.shutdown()
             root2.after_cancel(viewer._after_id)
             root2.after_cancel(viewer._frames_after_id)
         finally:

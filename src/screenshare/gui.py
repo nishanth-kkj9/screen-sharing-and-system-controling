@@ -12,6 +12,8 @@ from screenshare import client as client_mod
 from screenshare import config
 from screenshare import demo_guide
 from screenshare import settings
+from screenshare import stack_controller
+from screenshare import stack_dashboard
 from screenshare import transport_view
 from screenshare.geometry import widget_to_norm
 from screenshare.keymap import tk_keysym_to_wire
@@ -37,7 +39,11 @@ class HostWindow:
         root.minsize(780, 650)
         self.demo = None
         self._build_menu()
-        self.dashboard = None
+        # Five-layer dashboard: logic in stack_controller, drawing in stack_dashboard.
+        self.stack = stack_controller.StackController(
+            "host", self.server, self._stack_app,
+            lambda parent, ctl: stack_dashboard.NetworkStackDashboard(parent, ctl, "host"),
+            guess_ip=_lan_ip_guess)
         self._settings_dialog = None
         self._last_stats = {"viewers": []}
         self._sharing = False
@@ -214,15 +220,24 @@ class HostWindow:
         if self._sharing and code:
             self.copy_text(code, "Session code copied")
 
-    def on_dashboard(self):
-        if self.dashboard is not None and self.dashboard.winfo_exists():
-            self.dashboard.lift()
-            return
-        self.dashboard = TransportDashboard(self.root, self._dashboard_closed)
-        self.dashboard.update_stats(self._last_stats)
+    @property
+    def dashboard(self):
+        """The open Network Stack Dashboard window, or None."""
+        return self.stack.window
 
-    def _dashboard_closed(self):
-        self.dashboard = None
+    def on_dashboard(self):
+        view = self.stack.open(self.root)
+        view.update_stats(self._last_stats)
+
+    def _stack_app(self, recipient=None):
+        """This Host's application facts for the dashboard. With a recipient (a Viewer id)
+        only that Viewer's own row is included, so Viewers do not see each other's sockets."""
+        stats = self._last_stats
+        viewers = stats.get("viewers", [])
+        return {"sharing": self._sharing, "viewer_total": len(viewers),
+                "viewers": [v for v in viewers if recipient is None or v["id"] == recipient],
+                "fps": stats.get("fps"), "kbps": stats.get("kbps"), "controller": self._active,
+                "pending": self._pending, "frame_size": self.server.frame_size, "port": config.PORT}
 
     def on_settings(self):
         if self.server.state != "stopped":
@@ -246,7 +261,7 @@ class HostWindow:
 
     def _build_menu(self):
         """One 'Menu' button in the menu bar. Its dropdown lists the three areas:
-        Demo (submenu), Transport Dashboard and Settings."""
+        Demo (submenu), Network Stack Dashboard and Settings."""
         bar = tk.Menu(self.root)
         main = tk.Menu(bar, tearoff=False)
         demo = tk.Menu(main, tearoff=False)
@@ -259,7 +274,7 @@ class HostWindow:
                                 command=lambda f=step["filter"]: self.copy_text(f))
         demo.add_cascade(label="Copy Wireshark filter", menu=filters)
         main.add_cascade(label="Demo", menu=demo)
-        main.add_command(label="Transport Dashboard", command=self.on_dashboard)
+        main.add_command(label="Network Stack Dashboard", command=self.on_dashboard)
         main.add_command(label="Settings...", command=self.on_settings)
         bar.add_cascade(label="Menu", menu=main)
         self.root.config(menu=bar)
@@ -298,6 +313,7 @@ class HostWindow:
         # 'invalid command name' on the console as the app exits.
         if self._after_id is not None:
             self.root.after_cancel(self._after_id)
+        self.stack.shutdown()
         self.server.stop_sharing()
         self.root.destroy()
 
@@ -314,6 +330,7 @@ class HostWindow:
                     handler(data)
         except queue.Empty:
             pass
+        self.stack.tick()                       # once a second at most; never blocks
         self._after_id = self.root.after(POLL_MS, self._poll)
 
     def _set_buttons(self):
@@ -664,75 +681,6 @@ VIEWER_SETTING_GROUPS = (
 VIEWER_SETTINGS_NOTE = "Changes apply to the next connection."
 
 
-class TransportDashboard(tk.Toplevel):
-    """Live transport-layer evidence for the Host (read-only view of Host statistics).
-    All text comes from transport_view, which shows a dash where a number is unknown."""
-
-    def __init__(self, parent, on_close):
-        super().__init__(parent)
-        self.title("Transport dashboard (TCP)")
-        self.minsize(1000, 460)
-        self._on_close = on_close
-        top = ttk.LabelFrame(self, text="Per Viewer connection", padding=8)
-        top.pack(fill="x", padx=10, pady=6)
-        columns = transport_view.VIEWER_COLUMNS[1:]
-        widths = (80, 80, 115, 80, 85, 105, 85, 115)        # wide enough for each heading
-        self.table = ttk.Treeview(top, columns=columns, height=3)
-        self.table.heading("#0", text=transport_view.VIEWER_COLUMNS[0])
-        self.table.column("#0", width=190, anchor="w")
-        for column, width in zip(columns, widths):
-            self.table.heading(column, text=column)
-            self.table.column(column, width=width, anchor="e")
-        self.table.pack(fill="x")
-        self.note = ttk.Label(top, text="", wraplength=940, justify="left")
-        self.note.pack(anchor="w", pady=(6, 0))
-        bottom = ttk.LabelFrame(self, text="What TCP is doing for this program", padding=8)
-        bottom.pack(fill="both", expand=True, padx=10, pady=6)
-        self.explain = ttk.Treeview(bottom, columns=("what", "evidence"), height=7)
-        self.explain.heading("#0", text="TCP feature")
-        self.explain.heading("what", text="What it does")
-        self.explain.heading("evidence", text="Live evidence")
-        self.explain.column("#0", width=170, anchor="w")
-        self.explain.column("what", width=260, anchor="w")
-        self.explain.column("evidence", width=500, anchor="w")
-        self.explain.pack(fill="both", expand=True)
-        self.protocol("WM_DELETE_WINDOW", self.close)
-        self.update_stats({"viewers": []})
-
-    def close(self):
-        self._on_close()
-        self.destroy()
-
-    def update_stats(self, data):
-        rows = data["viewers"]
-        live = set()
-        for row, values in zip(rows, transport_view.viewer_rows(rows)):
-            live.add(row["id"])
-            if self.table.exists(row["id"]):
-                self.table.item(row["id"], text=values[0], values=values[1:])
-            else:
-                self.table.insert("", "end", iid=row["id"], text=values[0], values=values[1:])
-        for iid in self.table.get_children():
-            if iid not in live:
-                self.table.delete(iid)
-        for feature, what, evidence in transport_view.explainer(rows):
-            if self.explain.exists(feature):
-                self.explain.item(feature, values=(what, evidence))
-            else:
-                self.explain.insert("", "end", iid=feature, text=feature, values=(what, evidence))
-        if not rows:
-            self.note.config(text="No Viewer connected.")
-        elif any(r.get("tcp") for r in rows):
-            self.note.config(text="App RTT is a PING/PONG over the TCP connection and includes "
-                                  "the Viewer's processing time. TCP RTT, retransmissions, window "
-                                  "and cwnd are read from the operating system; this program does "
-                                  "not compute them.")
-        else:
-            self.note.config(text="Kernel TCP counters are not available on this computer "
-                                  "(Windows 10 version 1703 or later is needed). App RTT and "
-                                  "skipped frames are still real measurements.")
-
-
 class DemoWindow(tk.Toplevel):
     """Guided transport-layer demo: step list, what to do/say, live evidence check."""
 
@@ -947,6 +895,10 @@ class ViewerWindow:
         bar.add_cascade(label="Menu", menu=main)
         root.config(menu=bar)
         self._settings_dialog = None
+        self.stack = stack_controller.StackController(
+            "viewer", self.client, lambda recipient=None: self.client.app_snapshot(),
+            lambda parent, ctl: stack_dashboard.NetworkStackDashboard(parent, ctl, "viewer"))
+        main.add_command(label="Network Stack Dashboard", command=lambda: self.stack.open(self.root))
 
         # 3. Footer (packed before the screen so it is never squeezed out): what the keyboard can do.
         self.footer_label = ttk.Label(
@@ -1115,6 +1067,7 @@ class ViewerWindow:
         for after_id in (self._after_id, self._frames_after_id):
             if after_id is not None:
                 self.root.after_cancel(after_id)
+        self.stack.shutdown()
         self.client.disconnect(graceful=False)
         self.root.destroy()
 
@@ -1131,6 +1084,7 @@ class ViewerWindow:
                     handler(data)
         except queue.Empty:
             pass
+        self.stack.tick()                       # once a second at most; never blocks
         self._after_id = self.root.after(POLL_MS, self._poll)
 
     def _poll_frames(self):
@@ -1212,6 +1166,11 @@ class ViewerWindow:
         notice = transport_view.viewer_notice(message)
         if notice:                              # e.g. the Host denied or revoked control
             self.hint_label.config(text=notice)
+
+
+def _lan_ip_guess():
+    from screenshare.server import lan_ip
+    return lan_ip()
 
 
 def run_host():
