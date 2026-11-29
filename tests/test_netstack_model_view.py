@@ -211,6 +211,17 @@ class Lower(unittest.TestCase):
         self.assertEqual(len(lay["tables"]["neighbors"]["rows"]), 1)
         self.assertTrue(any("does not prove" in n for n in lay["notes"]))
 
+    def test_route_metric_without_interface_metric_is_not_zero(self):
+        raw = raw_windows()
+        for r in raw["sections"]["routes"]["data"]:
+            if r["prefix"] == "0.0.0.0/0":
+                r["if_metric"] = None              # the source did not report it
+        lay = self.snap(raw=raw)["network"]
+        row = next(r for r in lay["tables"]["routes"]["rows"] if r[0] == "0.0.0.0/0")
+        self.assertIsNone(row[3])                  # unknown metric -> dash, never 0
+        self.assertEqual(nv.table_cell(row[3]), nv.DASH)
+        self.assertEqual(by_id(lay)["net.gateway"]["value"], "192.168.1.1")
+
     def test_datalink_layer(self):
         lay = self.snap()["datalink"]
         m = by_id(lay)
@@ -220,7 +231,7 @@ class Lower(unittest.TestCase):
         self.assertEqual(m["dl.tx_packets_rate"]["status"], tm.PENDING)
         self.assertEqual(m["dl.rx_errors"]["scope"], "interface")
         self.assertEqual(len(lay["tables"]["adapters"]["rows"]), 3)
-        self.assertTrue(any("CRC-CCITT" in n for n in lay["notes"]))
+        self.assertTrue(any("link-layer error check" in n for n in lay["notes"]))
 
     def test_self_connection_has_no_interface_metrics(self):
         lay = self.snap("127.0.0.1", "127.0.0.1")

@@ -443,6 +443,17 @@ class ViewerClient:
                 # The previous connection's reader finishing its teardown while the
                 # new one is still dialling: self.sock is not replaced until the
                 # connect() returns, so the identity check above cannot catch it.
+                # Close the old socket here, otherwise it stays open until some
+                # later connect() replaces self.sock (and leaks if that fails).
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+                self.sock = None
                 return
             if self._closed:
                 return

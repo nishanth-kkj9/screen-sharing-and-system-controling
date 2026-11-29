@@ -140,7 +140,8 @@ def application_layer(role, app, now_age=None):
         tables["viewers"] = tm.table(
             ["Viewer", "Peer", "Connected (s)", "Frames", "Bytes", "Skipped", "App RTT (ms)"], rows)
         notes.append("The application protocol is this project's own JSON (type 1) + JPEG (type 2) "
-                     "messages with a 5-byte '!BI' header over TCP port %s. It is not HTTP or FTP." % app.get("port", 5000))
+                     "messages with a 5-byte '!BI' header over TCP port %s. It is not a web or "
+                     "file-transfer protocol." % app.get("port", 5000))
     else:
         state = app.get("state") or "disconnected"
         connected = bool(app.get("connected"))
@@ -302,11 +303,26 @@ def transport_layer(role, app, raw, now):
 
 # ------------------------------------------------------------------ Network layer
 
+def _route_metric_total(route):
+    """Route metric + interface metric. A missing part is UNKNOWN, not 0: such a
+    route sorts last and its table cell shows a dash instead of a number."""
+    rm, im = route.get("route_metric"), route.get("if_metric")
+    if rm is None or im is None:
+        return None
+    return rm + im
+
+
+def _route_metric_rank(route):
+    """Sort key for the route tables: known metrics first, unknown ones last."""
+    total = _route_metric_total(route)
+    return float("inf") if total is None else float(total)
+
+
 def _default_gateway(routes, family):
     best = None
     for r in routes:
         if r["family"] == family and r["prefix"] in ("0.0.0.0/0", "::/0") and r["next_hop"] not in (None, "0.0.0.0", "::"):
-            metric_total = (r.get("route_metric") or 0) + (r.get("if_metric") or 0)
+            metric_total = _route_metric_rank(r)
             if best is None or metric_total < best[0]:
                 best = (metric_total, r["next_hop"])
     return best[1] if best else None
@@ -376,10 +392,9 @@ def network_layer(raw, adapter, adapter_note, primary_ip, now, primary_is_guess=
         notes.append("IP addresses: %s (%s)." % (addresses["state"], _reason_of(addresses)))
     if routes["state"] == "ok":
         shown = [r for r in routes["data"] if r["prefix"] not in _SKIP_ROUTE_PREFIXES]
-        shown.sort(key=lambda r: (_prefix_len(r["prefix"]) != 0, r["family"], (r["route_metric"] or 0) + (r["if_metric"] or 0)))
+        shown.sort(key=lambda r: (_prefix_len(r["prefix"]) != 0, r["family"], _route_metric_rank(r)))
         tables["routes"] = tm.table(["Destination", "Next hop", "If", "Metric", "Installed by", "Family"],
-                                    [[r["prefix"], r["next_hop"], r["index"],
-                                      (r["route_metric"] or 0) + (r["if_metric"] or 0) if r["route_metric"] is not None else None,
+                                    [[r["prefix"], r["next_hop"], r["index"], _route_metric_total(r),
                                       r["protocol"], r["family"]] for r in shown[:_MAX_ROWS["routes"]]])
         if len(shown) > _MAX_ROWS["routes"]:
             notes.append("Routing table: showing %d of %d routes (default routes first)." % (_MAX_ROWS["routes"], len(shown)))
@@ -392,9 +407,9 @@ def network_layer(raw, adapter, adapter_note, primary_ip, now, primary_is_guess=
                                        [[n["ip"], n["mac"], n["state"], n["index"]] for n in rows[:_MAX_ROWS["neighbors"]]])
     if adapter_note:
         notes.append(adapter_note)
-    notes.append("A route table shows what the operating system uses. It does not prove that RIP, OSPF or BGP "
-                 "is running; the 'Installed by' column says how each route got there. Routing algorithms (DVR, LSR, "
-                 "PVR) are demonstrated in a simulator such as Cisco Packet Tracer.")
+    notes.append("A route table shows what the operating system uses. It does not prove that any dynamic "
+                 "routing protocol is running; the 'Installed by' column says how each route got there. "
+                 "Routing algorithms are shown in a network simulator.")
     notes.append("IP counters are 32-bit and cover the whole computer. Only IPv4 totals are shown.")
     return tm.layer(m, tables, notes, age_s=_age(raw, ("ip", "addresses", "routes"), now))
 
@@ -472,10 +487,11 @@ def datalink_layer(raw, adapter, adapter_note, now, connected=False):
     if adapter_note:
         notes.append(adapter_note)
     notes.append("Adapter counters count ALL traffic of that interface (including other programs), not only this "
-                 "application. They are not a measurement of CRC-CCITT, HDLC, PPP or CSMA/CD: error and discard "
-                 "counters are driver totals, and the frame check sequence is usually removed before software sees a frame.")
+                 "application. They are not a measurement of any link-layer error check or access method: error and "
+                 "discard counters are driver totals, and the frame check sequence is usually removed before software "
+                 "sees a frame.")
     notes.append("Frame headers (source/destination MAC, EtherType) need a packet capture (Wireshark, Pktmon); "
-                 "802.11 management frames need monitor mode. CRC, sliding window and framing are lab programs.")
+                 "802.11 management frames need monitor mode. Frame checks, sliding windows and framing are lab programs.")
     return tm.layer(m, tables, notes, age_s=_age(raw, ("adapters",), now))
 
 
@@ -537,7 +553,7 @@ def physical_layer(raw, adapter, adapter_note, now, connected=False):
             m.append(metric("phy.phy", "Radio PHY type", w["phy"], "", SRC_WLAN, S_WIRELESS))
             m.append(metric("phy.quality", "Signal quality", quality, "%", SRC_WLAN + " (driver figure)", S_WIRELESS,
                             AVAILABLE if quality is not None else UNAVAILABLE, None if quality is not None else "not reported"))
-            m.append(metric("phy.rssi", "Approximate signal strength", -100 + quality // 2 if quality is not None else None, "dBm",
+            m.append(metric("phy.rssi", "Approximate signal strength", -100 + quality / 2 if quality is not None else None, "dBm",
                             "derived: -100 + quality/2 (Microsoft's documented scale)", S_WIRELESS,
                             AVAILABLE if quality is not None else UNAVAILABLE, None if quality is not None else "no quality value"))
             m.append(metric("phy.channel", "Channel number", w.get("channel"), "", SRC_WLAN + " (channel_number)", S_WIRELESS,

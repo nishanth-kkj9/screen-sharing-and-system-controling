@@ -309,6 +309,8 @@ class Def7_ReconnectDuringTeardown(unittest.TestCase):
             c._on_connection_lost(old)               # the previous connection finishing
             self.assertEqual(c.state, client_mod.CONNECTING)
             self.assertFalse(c._closed)
+            self.assertEqual(old.fileno(), -1)       # the old socket is closed, not leaked
+            self.assertIsNone(c.sock)
         finally:
             old.close()
 

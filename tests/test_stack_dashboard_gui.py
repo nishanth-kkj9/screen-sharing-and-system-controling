@@ -139,9 +139,10 @@ class Dashboard(unittest.TestCase):
         parsed = tm.parse_message(tm.envelope("viewer", 1, snap))
         entry = {"id": "v1", "name": "Laptop B", "peer": "x", "connected": True, "parsed": parsed, "age": 1.2,
                  "freshness": "live", "state": "live", "note": None}
+        self.root.update()                                  # one event-loop turn, before the injection
         dash.show_remote([entry])
-        # No root.update() here: the 1 s controller tick would replace these entries
-        # with the controller's own (empty) list and make the assertions race.
+        # No update() after show_remote(): the 1 s controller tick would replace
+        # these entries with the controller's own (empty) list and race the assertions.
         phys = texts(dash.panels["physical"]["remote"])
         self.assertIn("Home", phys)                                  # Viewer's own SSID, from ITS telemetry
         self.assertTrue(any("Laptop B" in t for t in phys))
