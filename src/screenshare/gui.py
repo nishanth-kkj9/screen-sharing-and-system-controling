@@ -322,6 +322,8 @@ class HostWindow:
     def _poll(self):
         if not self._alive:
             return
+        if self._after_id is not None:          # a manual call must not start a second chain
+            self.root.after_cancel(self._after_id)
         try:
             while True:
                 kind, data = self.events.get_nowait()
@@ -1076,6 +1078,8 @@ class ViewerWindow:
     def _poll(self):
         if not self._alive:
             return
+        if self._after_id is not None:          # a manual call must not start a second chain
+            self.root.after_cancel(self._after_id)
         try:
             while True:
                 kind, data = self.events.get_nowait()

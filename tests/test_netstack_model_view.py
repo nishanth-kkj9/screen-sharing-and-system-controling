@@ -342,6 +342,17 @@ class View(unittest.TestCase):
         self.assertEqual([l[1] for l in nv.LAYERS], ["Application", "Transport", "Network", "Data Link", "Physical"])
         self.assertNotIn("Module", repr(nv.LAYERS))
 
+    def test_dhcp_wording_does_not_claim_the_address_came_from_dhcp(self):
+        # Get-NetIPInterface only says DHCP is enabled on the interface.
+        text = nv.meaning("net.dhcp").lower()
+        self.assertIn("enabled", text)
+        self.assertIn("does not prove", text)
+
+    def test_adapter_mtu_is_described_as_the_mtu_not_a_frame_payload(self):
+        text = nv.meaning("dl.mtu").lower()
+        self.assertIn("without fragmentation", text)
+        self.assertNotIn("frame payload", text)
+
 
 if __name__ == "__main__":
     unittest.main()

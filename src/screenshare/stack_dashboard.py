@@ -119,6 +119,7 @@ class LayerPanel(ttk.Frame):
         self.extra = tk.Frame(self.inner, bg=bg)
         self.notes = tk.Label(self.inner, bg=bg, fg="#4b5563", justify="left", anchor="w", font=fonts["small"])
         self._cards, self._card_ids, self._tables, self._cols = {}, [], {}, 0
+        self._cols_used = 0
         self._width = 0
 
     # scrolling
@@ -164,8 +165,10 @@ class LayerPanel(ttk.Frame):
         cols = max(1, self._cols)
         for i, mid in enumerate(self._card_ids):
             self._cards[mid].grid(row=i // cols, column=i % cols, sticky="nsew", padx=3, pady=3)
-        for c in range(cols):
-            self.cards_frame.columnconfigure(c, weight=1, uniform="card")
+        for c in range(max(cols, self._cols_used)):
+            empty = c >= cols
+            self.cards_frame.columnconfigure(c, weight=0 if empty else 1, uniform="" if empty else "card")
+        self._cols_used = cols
         wrap = max(120, (getattr(self, "_width", 600) - 24) // cols - 34)   # text wraps inside its card
         for card in self._cards.values():
             card.set_wrap(wrap)

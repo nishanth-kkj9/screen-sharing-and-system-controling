@@ -3,6 +3,7 @@ input, fake OS collector). Skipped when Tk or a display is missing."""
 import gc
 import os
 import tempfile
+import time
 import unittest
 
 try:
@@ -108,6 +109,35 @@ class Dashboard(unittest.TestCase):
         dash.close()
         self.assertIsNone(w.dashboard)
         self.assertEqual(w.stack.collector.holds, 0)               # collector released with the view
+
+    def test_narrow_window_wraps_cards_instead_of_clipping_text(self):
+        w = self.host()
+        w.on_dashboard()
+        dash = w.dashboard
+        self.root.update()
+
+        def pump():
+            end = time.monotonic() + 0.4
+            while time.monotonic() < end:
+                self.root.update()
+                time.sleep(0.02)
+
+        dash.geometry("1200x760")
+        pump()
+        panel = dash.panels["application"]["local"]
+        wide_cols = panel._cols
+        dash.geometry("900x560")
+        pump()
+        self.assertLess(panel._cols, wide_cols)          # the shrink must re-flow the grid
+        clipped = []
+        for widget in walk(panel):
+            if widget.winfo_class() != "Label" or not widget.winfo_ismapped():
+                continue
+            if widget.winfo_width() <= 1 or not widget.cget("text"):
+                continue
+            if widget.winfo_reqwidth() > widget.winfo_width() + 1:
+                clipped.append((widget.cget("text")[:40], widget.winfo_reqwidth(), widget.winfo_width()))
+        self.assertEqual(clipped, [])
 
     def test_unavailable_values_are_words_not_numbers(self):
         w = self.host()

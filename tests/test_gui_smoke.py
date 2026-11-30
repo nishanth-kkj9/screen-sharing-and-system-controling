@@ -61,6 +61,17 @@ class GuiSmoke(unittest.TestCase):
         self.windows.append(window)
         return window
 
+    def test_manual_poll_call_does_not_start_a_second_timer_chain(self):
+        # A manual _poll() (used by tests and by any future caller) must not leave
+        # the previous timer running; two chains print 'invalid command name' on close.
+        window = self.host()
+        self.root.update_idletasks()
+        before = len(self.root.tk.call("after", "info"))
+        for _ in range(3):
+            window._poll()
+        after = len(self.root.tk.call("after", "info"))
+        self.assertEqual(after, before)
+
     def test_dashboard_shows_rows_and_clears(self):
         window = self.host()
         window.on_dashboard()
