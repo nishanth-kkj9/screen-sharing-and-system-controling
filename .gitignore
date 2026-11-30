@@ -8,3 +8,5 @@ dist/
 # Wireshark captures are hundreds of MB and are never committed
 *.pcap
 *.pcapng
+.vscode/
+graphify-out/

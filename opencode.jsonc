@@ -11,7 +11,7 @@
     { "action": "shell", "resource": "git log *", "effect": "allow" },
     { "action": "shell", "resource": "git push *", "effect": "ask" },
     { "action": "shell", "resource": "git reset --hard *", "effect": "deny" },
-    { "action": "shell", "resource": "Remove-Item *", "effect": "deny" },
+    { "action": "shell", "resource": "Remove-Item *", "effect": "ask" },
     { "action": "edit", "resource": "ARCHITECTURE_FINAL_v5.md", "effect": "deny" },
     { "action": "edit", "resource": "demo/transport_demos.py", "effect": "deny" },
     { "action": "edit", "resource": "src/screenshare/protocol.py", "effect": "ask" },
