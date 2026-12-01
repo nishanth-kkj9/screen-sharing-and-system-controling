@@ -246,10 +246,42 @@ def freshness_text(state, age):
 
 
 def layer_summary(layer):
-    """'12 of 14 values available' for the tab badge."""
+    """'12 of 14 values available, 2 tables' - counts single values and tables honestly."""
     total = len(layer["metrics"])
+    tables = len(layer.get("tables") or {})
+    tail = "%d table%s" % (tables, "" if tables == 1 else "s")
+    if not total:
+        return "%s, no single values" % tail if tables else "nothing to show"
     have = sum(1 for m in layer["metrics"] if m["status"] == tm.AVAILABLE)
-    return "%d of %d values available" % (have, total) if total else "tables only"
+    head = "%d of %d values available" % (have, total)
+    return "%s, %s" % (head, tail) if tables else head
+
+
+# Status chip of the remote computer: colour is never the only cue (shape + words as well).
+REMOTE_SHAPES = {"live": "circle", "stale": "triangle", "disconnected": "square", "error": "diamond",
+                 "withheld": "ring", "waiting": "ring", "unsupported": "ring"}
+
+
+def remote_status(entry):
+    """State-aware status of the remote computer: {'state', 'text', 'shape'}.
+    Unlike freshness_text (age only) this never says 'Live' for a disconnected peer."""
+    state, age = entry["state"], entry.get("age")
+    ago = None if age is None else ("%.0f s" % age if age >= 10 else "%.1f s" % age)
+    if state == "live":
+        text = "Live - updated %s ago" % (ago or "0.0 s")
+    elif state == "stale":
+        text = "Stale - last update %s ago" % (ago or "?")
+    elif state == "disconnected":
+        text = "Disconnected - showing the last data received"
+    elif state == "withheld":
+        text = "Withheld - the other side is not sharing its machine details"
+    elif state == "unsupported":
+        text = "Not supported by the other side"
+    elif state == "error":
+        text = "Error - the other side's data could not be used"
+    else:
+        text = "Waiting for first data"
+    return {"state": state, "text": text, "shape": REMOTE_SHAPES.get(state, "ring")}
 
 
 def export_text(title, data, freshness=None):

@@ -186,4 +186,4 @@ class StackController:
             return ""
         return netstack_view.export_text(
             "Remote computer: %s" % entry["name"], entry["parsed"],
-            netstack_view.freshness_text(entry["freshness"], entry["age"]))
+            netstack_view.remote_status(entry)["text"])

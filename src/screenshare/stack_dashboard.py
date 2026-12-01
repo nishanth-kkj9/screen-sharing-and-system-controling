@@ -15,11 +15,29 @@ from screenshare import transport_view
 STATUS_COLORS = {tm.AVAILABLE: "#1f2937", tm.PENDING: "#6b7280", tm.UNSUPPORTED: "#6b7280",
                  tm.PERMISSION: "#b45309", tm.UNAVAILABLE: "#6b7280", tm.DISCONNECTED: "#6b7280",
                  tm.ERROR: "#b91c1c"}
-FRESH_COLORS = {"live": "#2e9e4f", "local": "#2e9e4f", "stale": "#d98e04", "none": "#8a8f98",
-                "waiting": "#8a8f98", "disconnected": "#8a8f98", "unsupported": "#8a8f98",
-                "withheld": "#8a8f98", "error": "#b91c1c"}
+FRESH_COLORS = {"live": "#15803d", "local": "#15803d", "stale": "#b45309", "none": "#4b5563",
+                "waiting": "#4b5563", "disconnected": "#4b5563", "unsupported": "#4b5563",
+                "withheld": "#4b5563", "error": "#b91c1c"}
 CARD_BORDER = "#d1d5db"
 MODES = (("both", "Side by side"), ("local", "This computer"), ("remote", "Remote computer"))
+CHECK = "\u2713 "
+
+
+def draw_shape(canvas, shape, color, size=14):
+    """Status shape: the shape (not only the colour) tells live / stale / disconnected / error."""
+    canvas.delete("all")
+    a, b = 2, size - 2
+    mid = size // 2
+    if shape == "circle":
+        canvas.create_oval(a, a, b, b, fill=color, outline=color)
+    elif shape == "triangle":
+        canvas.create_polygon(mid, a, b, b, a, b, fill=color, outline=color)
+    elif shape == "square":
+        canvas.create_rectangle(a, a, b, b, fill=color, outline=color)
+    elif shape == "diamond":
+        canvas.create_polygon(mid, a, b, mid, mid, b, a, mid, fill=color, outline=color)
+    else:                                                    # ring: nothing to report yet
+        canvas.create_oval(a, a, b, b, fill="", outline=color, width=2)
 
 
 class Tooltip:
@@ -98,8 +116,13 @@ class LayerPanel(ttk.Frame):
         self.fonts, self.bg = fonts, bg
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
-        self.title = ttk.Label(self, text="", font=fonts["bold"])
-        self.title.grid(row=0, column=0, sticky="w", padx=4)
+        head = ttk.Frame(self)
+        head.grid(row=0, column=0, columnspan=2, sticky="ew", padx=4)
+        self.chip = tk.Canvas(head, width=14, height=14, highlightthickness=0, bg=bg)
+        self.title = ttk.Label(head, text="", font=fonts["bold"])
+        self.title.pack(side="left")
+        self.status = ttk.Label(head, text="", foreground="#374151")
+        self.hide_na = False
         self.canvas = tk.Canvas(self, highlightthickness=0, bg=bg)
         self.scroll = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=self.scroll.set)
@@ -174,31 +197,47 @@ class LayerPanel(ttk.Frame):
             card.set_wrap(wrap)
 
     # content
-    def show_message(self, title, text):
+    def set_status(self, shape, color, text):
+        """Status chip beside the panel title: shape + words (+ colour), never colour alone."""
+        if text:
+            self.chip.pack(side="left", padx=(10, 4))
+            draw_shape(self.chip, shape, color)
+            self.status.config(text=text)
+            self.status.pack(side="left")
+        else:
+            self.chip.pack_forget()
+            self.status.pack_forget()
+
+    def show_message(self, title, text, status=None):
         self.title.config(text=title)
+        self.set_status(*(status or (None, None, "")))
         for w in (self.summary, self.cards_frame, self.tables_frame, self.extra, self.notes):
             w.pack_forget()
         self.message.config(text=text)
         self.message.pack(fill="x", padx=6, pady=10)
 
-    def show_layer(self, title, layer, key):
+    def show_layer(self, title, layer, key, status=None):
         self.title.config(text=title)
+        self.set_status(*(status or (None, None, "")))
         self.message.pack_forget()
-        self.summary.config(text="%s - %s%s" % (nv.layer_summary(layer), nv.LAYER_STATUS_TEXT.get(layer["status"], ""),
-                                                  "" if layer.get("age_s") is None else "; oldest source %.0f s old" % layer["age_s"]))
+        metrics = [m for m in layer["metrics"] if not self.hide_na or m["status"] == tm.AVAILABLE]
+        hidden = len(layer["metrics"]) - len(metrics)
+        self.summary.config(text="%s - %s%s%s" % (nv.layer_summary(layer), nv.LAYER_STATUS_TEXT.get(layer["status"], ""),
+                                                    "" if layer.get("age_s") is None else "; oldest source %.0f s old" % layer["age_s"],
+                                                    "; %d not-available value%s hidden" % (hidden, "" if hidden == 1 else "s") if hidden else ""))
         self.summary.pack(fill="x", padx=6, pady=(2, 0))
         self.cards_frame.pack(fill="x", padx=2)
         self.tables_frame.pack(fill="x", padx=2)
         self.extra.pack(fill="x", padx=2)
         self.notes.pack(fill="x", padx=6, pady=(4, 8))
-        ids = [m["id"] for m in layer["metrics"]]
+        ids = [m["id"] for m in metrics]
         if ids != self._card_ids:
             for card in self._cards.values():
                 card.destroy()
             self._cards = {mid: MetricCard(self.cards_frame, self.fonts, self.bg) for mid in ids}
             self._card_ids = ids
             self._grid_cards()
-        for m in layer["metrics"]:
+        for m in metrics:
             self._cards[m["id"]].set_metric(m)
         self._update_tables(layer["tables"])
         self.notes.config(text="\n".join("• " + n for n in layer["notes"]))
@@ -282,6 +321,9 @@ class NetworkStackDashboard(tk.Toplevel):
         self.bg = ttk.Style(self).lookup("TFrame", "background") or self.cget("background")
         self.mode = tk.StringVar(value="both")
         self.share = tk.BooleanVar(value=bool(getattr(controller.endpoint, "telemetry_share", True)))
+        self.hide_na = tk.BooleanVar(value=False)
+        self.remote_chip_shape = "ring"
+        self._local_last = None
         self._remote_entries = []
         self._remote_id = None
         self._stats = {"viewers": []}
@@ -298,46 +340,52 @@ class NetworkStackDashboard(tk.Toplevel):
         head.pack(fill="x")
         head.columnconfigure(1, weight=1)
         self.dot = tk.Canvas(head, width=18, height=18, highlightthickness=0, bg=self.bg)
-        self._dot_item = self.dot.create_oval(3, 3, 15, 15, fill=FRESH_COLORS["none"], outline="")
+        draw_shape(self.dot, "circle", FRESH_COLORS["local"], 18)
         self.dot.grid(row=0, column=0, rowspan=2, padx=(0, 8))
         self.heading = ttk.Label(head, text="Network Stack Dashboard", font=self.fonts["title"])
         self.heading.grid(row=0, column=1, sticky="w")
-        self.sub = ttk.Label(head, text="", foreground="#555555")
+        self.sub = ttk.Label(head, text="", foreground="#374151")
         self.sub.grid(row=1, column=1, sticky="w")
         actions = ttk.Frame(head)
         actions.grid(row=0, column=2, rowspan=2, sticky="e")
         ttk.Button(actions, text="Refresh", command=self.controller.refresh).pack(side="left")
-        ttk.Button(actions, text="Copy this computer", command=lambda: self._copy("local")).pack(side="left", padx=(6, 0))
-        ttk.Button(actions, text="Copy remote", command=lambda: self._copy("remote")).pack(side="left", padx=(6, 0))
+        copy = ttk.Menubutton(actions, text="Copy evidence")
+        menu = tk.Menu(copy, tearoff=False)
+        menu.add_command(label="This computer", command=lambda: self._copy("local"))
+        menu.add_command(label="Remote computer", command=lambda: self._copy("remote"))
+        copy.config(menu=menu)
+        copy.pack(side="left", padx=(6, 0))
+        self.copy_menu = menu
         bar = ttk.Frame(self, padding=(10, 6, 10, 0))
         bar.pack(fill="x")
         ttk.Label(bar, text="Show:").pack(side="left")
+        self._mode_buttons = {}
         for value, text in MODES:
-            ttk.Radiobutton(bar, text=text, value=value, variable=self.mode, style="Toolbutton",
-                            command=self._apply_mode).pack(side="left", padx=(4, 0))
+            btn = ttk.Radiobutton(bar, text=text, value=value, variable=self.mode, style="Toolbutton",
+                                  command=self._apply_mode)
+            btn.pack(side="left", padx=(4, 0))
+            self._mode_buttons[value] = btn
         self.picker = ttk.Combobox(bar, state="readonly", width=24, values=[])
         self.picker.bind("<<ComboboxSelected>>", self._on_pick)
         self.share_box = ttk.Checkbutton(bar, text="Share my machine details with the other side",
                                          variable=self.share, command=lambda: self.controller.set_share(self.share.get()))
         self.share_box.pack(side="right")
+        Tooltip(self.share_box, lambda: "When off, the other side is told you are not sharing and sees no values "
+                                        "from this computer. Nothing else is sent in its place.")
+        self.hide_box = ttk.Checkbutton(bar, text="Hide values that are not available", variable=self.hide_na,
+                                        command=self._rerender)
+        self.hide_box.pack(side="right", padx=(0, 14))
         self.local_fresh = ttk.Label(self, text="", padding=(10, 4, 10, 0))
         self.local_fresh.pack(fill="x")
 
     def _build_strip(self):
-        """Encapsulation model: a teaching strip, not telemetry."""
-        strip = ttk.Frame(self, padding=(10, 4, 10, 0))
-        strip.pack(fill="x")
+        """Encapsulation model as ONE explanatory line (a teaching model, not telemetry).
+        It is not a second row of tabs: the tabs below are the only navigation."""
         self.strip_labels = {}
-        for i, (key, title, pdu, _shows, _cannot) in enumerate(nv.LAYERS):
-            if i:
-                ttk.Label(strip, text="↓" if False else "→").pack(side="left", padx=2)
-            lab = tk.Label(strip, text="%s\n%s" % (title, pdu), font=self.fonts["small"], bg="#eef2f7",
-                           fg="#374151", padx=6, pady=3, relief="flat", justify="center")
-            lab.pack(side="left", fill="x", expand=True)
-            self.strip_labels[key] = lab
-        ttk.Label(self, text="Each layer wraps the data from the layer above. "
-                             "Every value below is measured on the computer named in its panel.",
-                  foreground="#6b7280", padding=(10, 2, 10, 0), font=self.fonts["small"]).pack(fill="x")
+        ttk.Label(self, text="Each layer wraps the data from the layer above:  " + "  \u2192  ".join(nv.ENCAPSULATION) +
+                             ".  (A teaching model; every value below is measured on the computer named in its panel.)",
+                  foreground="#4b5563", padding=(10, 4, 10, 0), font=self.fonts["small"],
+                  wraplength=900, justify="left").pack(fill="x")
 
     def _build_tabs(self):
         self.tabs = ttk.Notebook(self)
@@ -346,7 +394,7 @@ class NetworkStackDashboard(tk.Toplevel):
         for key, title, pdu, shows, cannot in nv.LAYERS:
             tab = ttk.Frame(self.tabs, padding=4)
             self.tabs.add(tab, text="  %s  " % title)
-            ttk.Label(tab, text="%s\nNot available here: %s" % (shows, cannot), foreground="#6b7280",
+            ttk.Label(tab, text="%s\nNot available here: %s" % (shows, cannot), foreground="#4b5563",
                       wraplength=1000, justify="left", font=self.fonts["small"]).pack(fill="x", padx=6, pady=(2, 6))
             body = ttk.Frame(tab)
             body.pack(fill="both", expand=True)
@@ -356,9 +404,7 @@ class NetworkStackDashboard(tk.Toplevel):
             self.panels[key] = {"local": local, "remote": remote, "body": body}
             local.show_message("This computer", "Measuring...")
             remote.show_message("Remote computer", "Waiting for the other side...")
-        self.tabs.bind("<<NotebookTabChanged>>", lambda e: self._highlight())
         self._legacy_widgets()
-        self._highlight()
 
     def _legacy_widgets(self):
         """Host only: the per-Viewer summary table and the TCP feature explanation the
@@ -403,19 +449,12 @@ class NetworkStackDashboard(tk.Toplevel):
             text = "No data available for this side yet."
         self.clipboard_clear()
         self.clipboard_append(text)
-        self.local_fresh.config(text="Copied %s evidence to the clipboard." % ("this computer's" if which == "local" else "remote"))
-
-    def _highlight(self):
-        try:
-            index = self.tabs.index(self.tabs.select())
-        except tk.TclError:
-            return
-        active = nv.LAYER_ORDER[index]
-        for key, lab in self.strip_labels.items():
-            lab.config(bg="#2563eb" if key == active else "#eef2f7", fg="white" if key == active else "#374151")
+        self.local_fresh.config(text="Copied %s evidence to the clipboard." % ("this computer's" if which == "local" else "the remote computer's"))
 
     def _apply_mode(self):
         mode = self.mode.get()
+        for value, text in MODES:                                  # selected option also says so in words
+            self._mode_buttons[value].config(text=(CHECK if value == mode else "") + text)
         for panels in self.panels.values():
             body = panels["body"]
             for side in ("local", "remote"):
@@ -470,15 +509,15 @@ class NetworkStackDashboard(tk.Toplevel):
 
     def show_local(self, data, freshness):
         self._local = data
+        self._local_last = (data, freshness)
         meta = data["meta"]
         self.heading.config(text="Network Stack Dashboard - %s: %s" % ("Host" if self.role == "host" else "Viewer",
                                                                       meta.get("computer", "?")))
         iface = meta.get("interface")
         self.sub.config(text="Platform: %s    Interface: %s    Collector: %s" % (
-            meta.get("platform", "?"), iface or "not singled out",
+            meta.get("platform", "?"), iface or "not identified",
             "running" if meta.get("collector_running") else "starting"))
         self.local_fresh.config(text="This computer: %s" % freshness)
-        self.dot.itemconfigure(self._dot_item, fill=FRESH_COLORS["local"])
         who = "This computer (%s)" % ("Host" if self.role == "host" else "Viewer")
         for key in nv.LAYER_ORDER:
             layer = data["layers"].get(key)
@@ -486,7 +525,8 @@ class NetworkStackDashboard(tk.Toplevel):
             if layer is None:
                 panel.show_message(who, "No data")
             else:
-                panel.show_layer("%s - %s, live" % (who, meta.get("computer", "?")), layer, key)
+                panel.show_layer("%s - %s" % (who, meta.get("computer", "?")), layer, key,
+                                 status=("circle", FRESH_COLORS["local"], "Live - measured here"))
 
     def show_remote(self, entries):
         self._remote_entries = entries
@@ -513,17 +553,25 @@ class NetworkStackDashboard(tk.Toplevel):
                     "data appears here." % other)
             return
         title = "Remote computer (%s): %s" % (other, entry["name"])
-        text = nv.freshness_text(entry["freshness"] if entry["parsed"] else "none", entry["age"])
-        if entry["state"] in ("disconnected", "stale", "live"):
-            self.dot.itemconfigure(self._dot_item, fill=FRESH_COLORS[entry["state"]])
+        st = nv.remote_status(entry)
+        status = (st["shape"], FRESH_COLORS.get(st["state"], FRESH_COLORS["none"]), st["text"])
+        self.remote_chip_shape = st["shape"]
         parsed = entry["parsed"]
         for key in nv.LAYER_ORDER:
             panel = self.panels[key]["remote"]
             layer = parsed["layers"].get(key) if parsed and not parsed.get("withheld") else None
             if layer is None:
-                panel.show_message(title, entry["note"] or "No data from the other side for this layer.")
+                panel.show_message(title, entry["note"] or "No data from the other side for this layer.", status)
             else:
-                note = ("%s   [%s]" % (title, text))
-                panel.show_layer(note, layer, key)
+                panel.show_layer(title, layer, key, status=status)
                 if entry["note"]:
-                    panel.notes.config(text="• " + entry["note"] + "\n" + panel.notes.cget("text"))
+                    panel.notes.config(text="\u2022 " + entry["note"] + "\n" + panel.notes.cget("text"))
+
+    def _rerender(self):
+        """Re-draw both sides after a display option (hide unavailable) changed."""
+        for panels in self.panels.values():
+            for side in ("local", "remote"):
+                panels[side].hide_na = bool(self.hide_na.get())
+        if self._local_last is not None:
+            self.show_local(*self._local_last)
+        self._render_remote()

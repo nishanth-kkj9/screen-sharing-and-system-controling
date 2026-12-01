@@ -201,6 +201,69 @@ class Dashboard(unittest.TestCase):
         dash._copy("remote")
         self.assertIn("No data available", self.root.clipboard_get())
 
+    def _remote_entry(self):
+        from screenshare import netstack_model as nm
+        snap = nm.build_snapshot("viewer", raw_windows(), {"connected": False, "state": "disconnected"}, 102.0,
+                                 "192.168.1.9", "192.168.1.5")
+        parsed = tm.parse_message(tm.envelope("viewer", 1, snap))
+        return {"id": "v1", "name": "Laptop B", "peer": "x", "connected": True, "parsed": parsed, "age": 2.5,
+                "freshness": "live", "state": "live", "note": None}
+
+    def test_remote_heading_never_says_live_after_disconnect(self):
+        w = self.host()
+        w.on_dashboard()
+        dash = w.dashboard
+        self.root.update()
+        entry = self._remote_entry()
+        dash.show_remote([entry])
+        panel = dash.panels["physical"]["remote"]
+        self.assertIn("Live - updated 2.5 s ago", texts(panel))
+        dash.show_remote([dict(entry, state="disconnected", connected=False, note="Disconnected.")])
+        shown = " | ".join(texts(panel))
+        self.assertNotIn("Live", shown)
+        self.assertIn("Disconnected - showing the last data received", shown)
+        self.assertEqual(dash.remote_chip_shape, "square")           # shape differs from the live circle
+
+    def test_single_navigation_and_grouped_actions(self):
+        w = self.host()
+        w.on_dashboard()
+        dash = w.dashboard
+        self.root.update()
+        self.assertEqual(dash.strip_labels, {})                      # the second, clickable-looking tab row is gone
+        shown = texts(dash)
+        self.assertTrue(any("Application data" in t and "Bits" in t for t in shown))   # teaching line kept
+        self.assertFalse(any(t in ("Copy this computer", "Copy remote") for t in shown))
+        self.assertIn("Copy evidence", shown)                        # one grouped menu button
+        self.assertIn("Refresh", shown)
+
+    def test_mode_selector_marks_the_selected_option_with_text(self):
+        w = self.host()
+        w.on_dashboard()
+        dash = w.dashboard
+        self.root.update()
+        dash.mode.set("local")
+        dash._apply_mode()
+        radios = {str(r.cget("value")): str(r.cget("text")) for r in walk(dash) if r.winfo_class() == "TRadiobutton"}
+        self.assertTrue(radios["local"].startswith("\u2713"))
+        self.assertFalse(radios["both"].startswith("\u2713"))
+
+    def test_hide_unavailable_values_toggle(self):
+        w = self.host()
+        w.on_dashboard()
+        dash = w.dashboard
+        self.root.update()
+        panel = dash.panels["network"]["local"]
+        total = len(panel._card_ids)
+        data = w.stack.local_data
+        usable = [m["id"] for m in data["layers"]["network"]["metrics"] if m["status"] == tm.AVAILABLE]
+        dash.hide_na.set(True)
+        dash._rerender()
+        self.assertEqual(sorted(panel._card_ids), sorted(usable))
+        self.assertTrue(any("hidden" in t for t in texts(panel)))
+        dash.hide_na.set(False)
+        dash._rerender()
+        self.assertEqual(len(panel._card_ids), total)
+
     def test_viewer_has_the_menu_entry_and_a_dashboard(self):
         v = self.viewer()
         menu = self.root.nametowidget(self.root.cget("menu"))

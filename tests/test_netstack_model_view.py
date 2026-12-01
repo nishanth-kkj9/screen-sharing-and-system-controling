@@ -354,5 +354,39 @@ class View(unittest.TestCase):
         self.assertNotIn("frame payload", text)
 
 
+class DashboardRedesignView(unittest.TestCase):
+    """Pure-function tests for the state-aware remote status and the honest layer summary."""
+
+    def entry(self, state, age=2.5, parsed=True):
+        return {"state": state, "age": age, "parsed": {"layers": {}} if parsed else None,
+                "freshness": "live" if state == "live" else "stale"}
+
+    def test_remote_status_is_state_aware(self):
+        live = nv.remote_status(self.entry("live", 2.5))
+        self.assertEqual((live["state"], live["text"]), ("live", "Live - updated 2.5 s ago"))
+        gone = nv.remote_status(self.entry("disconnected", 2.5))
+        self.assertNotIn("Live", gone["text"])                       # was the defect
+        self.assertIn("Disconnected", gone["text"])
+        self.assertIn("last data", gone["text"])
+        stale = nv.remote_status(self.entry("stale", 14.0))
+        self.assertEqual(stale["text"], "Stale - last update 14 s ago")
+        self.assertTrue(nv.remote_status(self.entry("withheld", None, False))["text"].startswith("Withheld"))
+        self.assertEqual(nv.remote_status(self.entry("waiting", None, False))["text"], "Waiting for first data")
+
+    def test_every_state_has_a_distinct_shape_for_non_colour_cues(self):
+        shapes = {s: nv.remote_status(self.entry(s))["shape"] for s in ("live", "stale", "disconnected", "error")}
+        self.assertEqual(len(set(shapes.values())), 4)
+
+    def test_layer_summary_counts_tables(self):
+        layer = {"metrics": [], "tables": {"routes": {}, "neighbors": {}}}
+        self.assertEqual(nv.layer_summary(layer), "2 tables, no single values")
+        one = {"metrics": [], "tables": {"routes": {}}}
+        self.assertEqual(nv.layer_summary(one), "1 table, no single values")
+        none = {"metrics": [], "tables": {}}
+        self.assertEqual(nv.layer_summary(none), "nothing to show")
+        mixed = {"metrics": [{"status": tm.AVAILABLE}, {"status": tm.UNAVAILABLE}], "tables": {"a": {}}}
+        self.assertEqual(nv.layer_summary(mixed), "1 of 2 values available, 1 table")
+
+
 if __name__ == "__main__":
     unittest.main()
