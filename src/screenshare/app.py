@@ -14,6 +14,9 @@ import sys      # noqa: E402
 
 def main(argv=None):
     argv = sys.argv if argv is None else argv
+    from screenshare import preflight  # standard library only: runs before PIL / mss / pyautogui are imported
+    if not preflight.ensure():
+        return 1
     from screenshare import gui  # noqa: E402  (imports tkinter, PIL and the project modules)
 
     mode = "choose"

@@ -387,6 +387,12 @@ class DashboardRedesignView(unittest.TestCase):
         mixed = {"metrics": [{"status": tm.AVAILABLE}, {"status": tm.UNAVAILABLE}], "tables": {"a": {}}}
         self.assertEqual(nv.layer_summary(mixed), "1 of 2 values available, 1 table")
 
+    def test_long_millisecond_values_are_shown_as_durations(self):
+        m = tm.metric("tcp.conn_ms", "Connection age", 440636, "ms", "s", "per_connection", tm.AVAILABLE)
+        self.assertEqual(nv.value_text(m), ("7:20", ""))              # was "440636.00 ms"
+        rtt = tm.metric("tcp.rtt", "RTT", 2.0, "ms", "s", "per_connection", tm.AVAILABLE)
+        self.assertEqual(nv.value_text(rtt), ("2.00", "ms"))          # small values unchanged
+
 
 if __name__ == "__main__":
     unittest.main()

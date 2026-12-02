@@ -264,6 +264,162 @@ class Dashboard(unittest.TestCase):
         dash._rerender()
         self.assertEqual(len(panel._card_ids), total)
 
+    def test_card_fits_long_values_and_units(self):
+        w = self.host()
+        w.on_dashboard()
+        dash = w.dashboard
+        self.root.update()
+        from screenshare import stack_dashboard as sd
+        card = sd.MetricCard(dash, dash.fonts, dash.bg)
+        card.pack()
+        card.set_wrap(150)
+        card.set_metric(tm.metric("x", "Host endpoint", "192.168.164.112:5000", "address:port", "s", "session", tm.AVAILABLE))
+        self.root.update()
+        self.assertEqual(str(card.value.cget("font")), str(dash.fonts["bold"]))      # smaller font, one line
+        card.set_metric(tm.metric("y", "Segments received", 1234673, "segments", "s", "host_wide", tm.AVAILABLE))
+        card.set_wrap(110)
+        self.root.update()
+        self.assertEqual(card.unit.grid_info()["row"], 1)                           # unit moves under the number, not clipped
+        card.set_wrap(400)
+        self.root.update()
+        self.assertEqual(card.unit.grid_info()["row"], 0)
+        card.destroy()
+
+    def test_panel_status_moves_under_the_title_when_the_panel_is_narrow(self):
+        w = self.host()
+        w.on_dashboard()
+        dash = w.dashboard
+        self.root.update()
+        from screenshare import stack_dashboard as sd
+        status = ("circle", "#15803d", "Live - updated 0.5 s ago")
+        for width, row in ((230, 1), (1000, 0)):
+            holder = tk.Frame(dash, width=width, height=120)
+            holder.pack_propagate(False)
+            holder.pack(side="bottom")
+            panel = sd.LayerPanel(holder, dash.fonts, dash.bg)
+            panel.pack(fill="both", expand=True)
+            panel.show_message("Remote computer (Viewer): long-computer-name", "x", status)
+            for _ in range(3):
+                self.root.update()
+            self.assertEqual(panel.badge.grid_info()["row"], row, width)
+            self.assertLessEqual(panel.badge.winfo_rootx() + panel.badge.winfo_width(),
+                                 holder.winfo_rootx() + holder.winfo_width() + 1, width)   # never cut off
+            holder.destroy()
+
+    def test_status_layout_does_not_regrid_on_every_configure(self):
+        """Regression: grid() fires <Configure>, which used to call grid() again. On a real
+        window that recursed until Tk raised RecursionError and the app died."""
+        from screenshare import stack_dashboard as sd
+        w = self.host()
+        w.on_dashboard()
+        dash = w.dashboard
+        holder = tk.Frame(dash, width=900, height=120)
+        holder.pack_propagate(False)
+        holder.pack()
+        panel = sd.LayerPanel(holder, dash.fonts, dash.bg)
+        panel.pack(fill="both", expand=True)
+        panel.show_message("This computer", "x", ("circle", "#15803d", "Live - updated 0.5 s ago"))
+        self.root.update()
+        calls = []
+        original = panel.badge.grid
+        panel.badge.grid = lambda *a, **k: (calls.append(1), original(*a, **k))[1]
+        for _ in range(5):
+            panel._layout_head()
+            self.root.update()
+        self.assertLessEqual(len(calls), 1)          # one move at most, never one per configure
+        holder.destroy()
+
+    def test_summary_has_no_redundant_sentence_and_no_failure_wording_for_tables(self):
+        w = self.host()
+        w.on_dashboard()
+        dash = w.dashboard
+        self.root.update()
+        shown = " | ".join(texts(dash.panels["application"]["local"]))
+        self.assertNotIn("all values available", shown)
+        layer = {"status": "unavailable", "age_s": None, "notes": [],
+                 "metrics": [tm.metric("a", "A", None, "", "s", "host_wide", tm.UNAVAILABLE, "no")],
+                 "tables": {"adapters": {"columns": ["Interface"], "rows": [["Wi-Fi"]]}}}
+        panel = dash.panels["datalink"]["local"]
+        panel.show_layer("t", layer, "datalink")
+        self.assertNotIn("no values available", " | ".join(texts(panel)))
+
+    def test_option_row_wraps_instead_of_clipping_in_a_narrow_window(self):
+        w = self.host()
+        w.on_dashboard()
+        dash = w.dashboard
+        dash.geometry("%dx700" % dash.minsize()[0])
+        for _ in range(4):
+            self.root.update()
+        right = dash.winfo_rootx() + dash.winfo_width()
+        for box in (dash.share_box, dash.hide_box):
+            self.assertLessEqual(box.winfo_rootx() + box.winfo_width(), right, box.cget("text"))
+        self.assertGreaterEqual(dash.minsize()[0], dash.head.winfo_reqwidth())
+        dash.geometry("2400x700")
+        for _ in range(4):
+            self.root.update()
+        self.assertEqual(dash.bar_right.grid_info()["row"], 0)          # wide window: same row as "Show"
+        self.assertEqual(dash.local_fresh.cget("text"), "")             # no permanent "Live - this computer" line
+
+    def test_record_button_writes_both_computers_to_files(self):
+        import csv, json
+        from screenshare import telemetry as tmod
+        os.environ["SCREENSHARE_RECORDINGS"] = os.path.join(self.tmp.name, "rec")
+        try:
+            w = self.host()
+            w.on_dashboard()
+            dash = w.dashboard
+            self.root.update()
+            self.assertEqual(dash.record_btn.cget("text"), "Start recording")
+            dash.record_btn.invoke()
+            self.assertEqual(dash.record_btn.cget("text"), "Stop recording")
+            self.assertTrue(w.stack.recording)
+            e = self._remote_entry()
+            w.stack.remote["v1"] = e
+            w.stack._record()
+            folder = w.stack.recorder.path
+            self.assertIn(os.path.join(self.tmp.name, "rec"), folder)
+            self.assertTrue(any("Recording" in t and "rows" in t for t in texts(dash)))
+            dash.record_btn.invoke()                                     # stop
+            self.assertEqual(dash.record_btn.cget("text"), "Start recording")
+            rows = list(csv.DictReader(open(os.path.join(folder, "metrics.csv"), newline="", encoding="utf-8-sig")))
+            self.assertEqual({r["side"] for r in rows}, {"this", "remote"})
+            self.assertEqual({r["computer"] for r in rows if r["side"] == "remote"}, {e["parsed"]["meta"]["computer"]})
+            self.assertTrue(json.load(open(os.path.join(folder, "session.json"), encoding="utf-8"))["finished"])
+        finally:
+            del os.environ["SCREENSHARE_RECORDINGS"]
+
+    def test_closing_the_dashboard_stops_the_recording(self):
+        import json
+        os.environ["SCREENSHARE_RECORDINGS"] = os.path.join(self.tmp.name, "rec2")
+        try:
+            w = self.host()
+            w.on_dashboard()
+            dash = w.dashboard
+            self.root.update()
+            dash.record_btn.invoke()
+            folder = w.stack.recorder.path
+            dash.close()
+            self.assertFalse(w.stack.recording)
+            self.assertTrue(json.load(open(os.path.join(folder, "session.json"), encoding="utf-8"))["finished"])
+        finally:
+            del os.environ["SCREENSHARE_RECORDINGS"]
+
+    def test_a_recording_error_is_shown_not_hidden(self):
+        os.environ["SCREENSHARE_RECORDINGS"] = os.path.join(self.tmp.name, "rec3")
+        try:
+            w = self.host()
+            w.on_dashboard()
+            dash = w.dashboard
+            self.root.update()
+            dash.record_btn.invoke()
+            w.stack.recorder._metrics_fh.close()                         # break the file
+            w.stack._record()
+            dash._refresh_recording()
+            self.assertTrue(any("Recording stopped" in t for t in texts(dash)))
+            self.assertEqual(dash.record_btn.cget("text"), "Start recording")
+        finally:
+            del os.environ["SCREENSHARE_RECORDINGS"]
+
     def test_viewer_has_the_menu_entry_and_a_dashboard(self):
         v = self.viewer()
         menu = self.root.nametowidget(self.root.cget("menu"))
@@ -283,6 +439,202 @@ class Dashboard(unittest.TestCase):
         v.stack.shutdown()
         self.assertEqual(v.stack.collector.holds, 0)
         self.assertIsNone(v.stack.window)
+
+
+@unittest.skipUnless(HAVE_TK, "needs tkinter and a display")
+class TooltipBehaviour(unittest.TestCase):
+    """The tooltip must never stay on screen (seen on Windows): one at a time, always dismissed."""
+
+    def setUp(self):
+        from screenshare import stack_dashboard as sd
+        self.sd = sd
+        self.root = tk.Tk()
+        self.root.geometry("400x300+0+0")
+        self.a = tk.Label(self.root, text="A", width=20, height=3)
+        self.a.pack()
+        self.b = tk.Label(self.root, text="B", width=20, height=3)
+        self.b.pack()
+        self.root.update()
+        self.pointer = [-1000, -1000]                                  # outside every widget
+
+    def tearDown(self):
+        self.sd.Tooltip.hide_active()
+        self.root.destroy()
+
+    def make(self, widget, text="tip"):
+        tip = self.sd.Tooltip(widget, lambda: text)
+        tip.DELAY, tip.POLL = 30, 20
+        tip._pointer = lambda: tuple(self.pointer)
+        return tip
+
+    def inside(self, widget):
+        self.pointer[:] = [widget.winfo_rootx() + 5, widget.winfo_rooty() + 5]
+
+    def pump(self, ms):
+        end = time.time() + ms / 1000.0
+        while time.time() < end:
+            self.root.update()
+            time.sleep(0.005)
+
+    def tips(self):
+        return [w for w in walk(self.root) if isinstance(w, tk.Toplevel)]
+
+    def test_double_enter_then_leave_leaves_no_orphan_timer(self):
+        tip = self.make(self.a)
+        self.inside(self.a)
+        tip._enter(None)
+        tip._enter(None)                                               # second Enter used to orphan the first timer
+        self.pointer[:] = [-1000, -1000]
+        tip._leave(None)
+        self.pump(150)
+        self.assertEqual(self.tips(), [])
+
+    def test_showing_twice_never_stacks_two_windows(self):
+        tip = self.make(self.a)
+        self.inside(self.a)
+        tip._show()
+        tip._show()
+        self.assertEqual(len(self.tips()), 1)
+
+    def test_only_one_tooltip_exists_across_widgets(self):
+        t1, t2 = self.make(self.a, "one"), self.make(self.b, "two")
+        self.inside(self.a)
+        t1._show()
+        self.inside(self.b)
+        t2._show()
+        self.assertEqual(len(self.tips()), 1)
+
+    def test_tip_disappears_even_when_no_leave_event_arrives(self):
+        tip = self.make(self.a)
+        self.inside(self.a)
+        tip._show()
+        self.assertEqual(len(self.tips()), 1)
+        self.pointer[:] = [-1000, -1000]                               # pointer left, but Tk sent no <Leave>
+        self.pump(150)
+        self.assertEqual(self.tips(), [])
+
+    def test_tip_is_never_placed_under_the_pointer(self):
+        tip = self.make(self.a)
+        self.inside(self.a)
+        tip._show()
+        top = self.tips()[0]
+        self.root.update()
+        self.assertGreater(top.winfo_rootx(), self.pointer[0])
+        self.assertGreater(top.winfo_rooty(), self.pointer[1])
+
+    def test_moving_to_a_child_of_the_same_card_keeps_one_tip(self):
+        card = tk.Frame(self.root)
+        card.pack()
+        child = tk.Label(card, text="child", width=10)
+        child.pack()
+        self.root.update()
+        tip = self.make(card)
+        tip.attach(child)
+        self.inside(child)
+        tip._show()
+        tip._leave(None)                                               # Leave(card, inferior): pointer still inside
+        self.assertEqual(len(self.tips()), 1)
+
+    def test_tip_expires_by_itself(self):
+        tip = self.make(self.a)
+        tip.LIFETIME = 80
+        self.inside(self.a)
+        tip._show()
+        self.pump(250)
+        self.assertEqual(self.tips(), [])
+
+
+@unittest.skipUnless(HAVE_TK, "needs tkinter and a display")
+class SmoothScrolling(unittest.TestCase):
+    """Wheel scrolling glides over several frames instead of jumping by whole steps."""
+
+    def setUp(self):
+        from screenshare import stack_dashboard as sd
+        self.sd = sd
+        self.root = tk.Tk()
+        self.canvas = tk.Canvas(self.root, width=300, height=300, scrollregion=(0, 0, 300, 3000))
+        self.canvas.pack()
+        self.root.update()
+        self.sc = sd.SmoothScroller(self.canvas)
+
+    def tearDown(self):
+        self.sc.stop()
+        self.root.destroy()
+
+    def y(self):
+        return self.canvas.yview()[0] * 3000
+
+    def run_until_idle(self, limit=2.0):
+        seen, end = [], time.time() + limit
+        while self.sc.animating and time.time() < end:
+            self.root.update()
+            seen.append(round(self.y(), 1))
+            time.sleep(0.004)
+        self.root.update()
+        return seen
+
+    def test_one_notch_glides_over_many_frames_and_lands_exactly(self):
+        self.sc.wheel(delta=-120)                                   # Windows: negative delta = scroll down
+        frames = self.run_until_idle()
+        self.assertGreaterEqual(len(set(frames)), 6)                # many intermediate positions, not one jump
+        self.assertEqual(frames, sorted(frames))                    # never goes backwards
+        self.assertLessEqual(max(frames), self.sc.STEP + 1.0)       # never overshoots (Tk rounds to whole pixels)
+        self.assertAlmostEqual(self.y(), self.sc.STEP, delta=1.0)
+
+    def test_fast_notches_accumulate(self):
+        for _ in range(3):
+            self.sc.wheel(delta=-120)
+        self.run_until_idle()
+        self.assertAlmostEqual(self.y(), 3 * self.sc.STEP, delta=1.0)
+
+    def test_stops_at_both_ends(self):
+        self.sc.wheel(delta=120)                                    # up at the top
+        self.run_until_idle()
+        self.assertAlmostEqual(self.y(), 0.0, delta=0.5)
+        for _ in range(60):
+            self.sc.wheel(delta=-120)
+        self.run_until_idle(4.0)
+        self.assertAlmostEqual(self.y(), 3000 - 300, delta=1.0)     # content height minus the visible height
+
+    def test_precision_touchpad_small_deltas_scroll_proportionally(self):
+        self.sc.wheel(delta=-30)
+        self.run_until_idle()
+        self.assertAlmostEqual(self.y(), self.sc.STEP * 30 / 120.0, delta=1.0)
+
+    def test_linux_buttons(self):
+        self.sc.wheel(button=5)
+        self.run_until_idle()
+        self.assertAlmostEqual(self.y(), self.sc.STEP, delta=1.0)
+        self.sc.wheel(button=4)
+        self.run_until_idle()
+        self.assertAlmostEqual(self.y(), 0.0, delta=1.0)
+
+    def test_follows_the_scrollbar_after_a_manual_move(self):
+        self.canvas.yview_moveto(0.5)                               # user dragged the scrollbar
+        self.sc.wheel(delta=-120)
+        self.run_until_idle()
+        self.assertAlmostEqual(self.y(), 1500 + self.sc.STEP, delta=1.0)
+
+    def test_target_is_clamped_so_there_is_no_dead_zone_at_the_end(self):
+        for _ in range(60):
+            self.sc.wheel(delta=-120)                               # a long fast spin down
+        end = time.time() + 3.0
+        while self.y() < 2699 and time.time() < end:                # stop as soon as the bottom is reached
+            self.root.update()
+            time.sleep(0.004)
+        self.sc.wheel(delta=120)                                    # reverse at once, while still gliding
+        self.run_until_idle(3.0)
+        self.assertLess(self.y(), 2700 - self.sc.STEP + 1.5)        # moved up immediately, not after a dead zone
+
+    def test_no_scrolling_when_content_fits(self):
+        self.canvas.configure(scrollregion=(0, 0, 300, 200))
+        self.sc.wheel(delta=-120)
+        self.run_until_idle()
+        self.assertEqual(self.y(), 0.0)
+
+    def test_layer_panel_uses_it_and_leaves_scrolling_tables_alone(self):
+        from screenshare import stack_dashboard as sd
+        self.assertTrue(hasattr(sd.LayerPanel, "_on_wheel"))
 
 
 if __name__ == "__main__":

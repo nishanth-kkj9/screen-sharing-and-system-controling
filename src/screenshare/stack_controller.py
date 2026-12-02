@@ -10,6 +10,7 @@ import time
 from screenshare import config
 from screenshare import netstack_model
 from screenshare import netstack_view
+from screenshare import recorder as recorder_mod
 from screenshare import system_network
 
 TICK_SECONDS = 1.0
@@ -59,6 +60,7 @@ class StackController:
         self.remote = {}                  # peer id -> last remote_entry (kept after disconnect)
         self.selected = None
         self.local_data = None
+        self.recorder = None              # Recorder of the last/current recording (None = never recorded)
         self.pushed = 0                   # telemetry messages queued so far (for the evidence line)
 
     @property
@@ -75,11 +77,13 @@ class StackController:
         return self.view
 
     def view_closed(self):
+        self.stop_recording()
         self.view = None
         self.tick(force=True)
 
     def shutdown(self):
         """Window closing: stop asking the peer, stop the collector, close the view."""
+        self.stop_recording()
         view, self.view = self.view, None
         if view is not None:
             try:
@@ -96,6 +100,26 @@ class StackController:
     def refresh(self):
         self.collector.refresh_now()
         self.tick(force=True)
+
+    # ---- recording of both computers' dashboard data
+    @property
+    def recording(self):
+        return self.recorder is not None and self.recorder.active
+
+    def start_recording(self, base_dir=None):
+        """Start writing this computer's and the remote computer's values to CSV files."""
+        if self.recording:
+            return self.recorder.path
+        self.recorder = recorder_mod.Recorder(base_dir or recorder_mod.default_dir(), self.role)
+        return self.recorder.start()
+
+    def stop_recording(self):
+        if self.recorder is not None:
+            self.recorder.stop()
+
+    def _record(self):
+        if self.recording:
+            self.recorder.record(self.local_data, list(self.remote.values()))
 
     def set_share(self, share):
         self.endpoint.telemetry_share = bool(share)
@@ -146,6 +170,7 @@ class StackController:
                                  freshness="stale", age=(entry["age"] or 0) + TICK_SECONDS,
                                  note="Disconnected. Showing the last data received; it is no longer updating.")
                     self.remote[pid] = entry
+            self._record()
             self.view.show_local(self.local_data, netstack_view.freshness_text("local", 0.0))
             self.view.show_remote(list(self.remote.values()))
 

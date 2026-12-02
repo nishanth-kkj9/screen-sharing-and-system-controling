@@ -4,6 +4,8 @@ Everything shown comes from stack_controller (local snapshot + the peer's teleme
 this module only draws it. Widgets are updated in place on the GUI thread, so a
 one-second refresh does not flicker or lose the scroll position. Sizes come from font
 metrics, so the layout follows the Windows display scaling setting."""
+import os
+import subprocess
 import tkinter as tk
 from tkinter import ttk
 from tkinter import font as tkfont
@@ -41,69 +43,252 @@ def draw_shape(canvas, shape, color, size=14):
 
 
 class Tooltip:
-    """Small hover text (meaning, unit, source, scope). Created lazily, destroyed on leave."""
+    """Hover text (meaning, unit, source, scope).
+
+    Rules (Windows tooltip guidance, Carbon, NN/g, and CPython's own idlelib tooltip):
+    one tooltip on screen at a time; it never sits under the pointer (that caused the
+    Leave/Enter flicker); it is dismissed when the pointer leaves, on click or wheel, when
+    the anchor is destroyed, and after LIFETIME at the latest. Because Tk sometimes does
+    not deliver <Leave> (fast moves, redrawn cards), a watcher also checks the pointer
+    position while the tip is visible, so a tip can never stay stuck on screen."""
+
+    DELAY, POLL, LIFETIME = 500, 200, 12000
+    _active = None
 
     def __init__(self, widget, text_func):
-        self.widget, self.text_func, self.tip, self._job = widget, text_func, None, None
+        self.widget, self.text_func = widget, text_func
+        self.tip = self._job = self._watch_job = self._expire_job = None
+        self.attach(widget)
+
+    def attach(self, widget):
+        """Also trigger this tooltip from a child widget (the anchor stays the card)."""
         widget.bind("<Enter>", self._enter, add="+")
         widget.bind("<Leave>", self._leave, add="+")
+        widget.bind("<ButtonPress>", self._press, add="+")
+        widget.bind("<MouseWheel>", self._press, add="+")
+        widget.bind("<Destroy>", self._destroyed, add="+")
 
+    # geometry
+    def _pointer(self):
+        return self.widget.winfo_pointerxy()
+
+    def _inside(self):
+        try:
+            px, py = self._pointer()
+            x, y = self.widget.winfo_rootx(), self.widget.winfo_rooty()
+            return (self.widget.winfo_exists() and x <= px < x + self.widget.winfo_width()
+                    and y <= py < y + self.widget.winfo_height())
+        except tk.TclError:
+            return False
+
+    # events
     def _enter(self, _event):
-        self._job = self.widget.after(450, self._show)
+        if self.tip is not None:
+            return
+        self._cancel(self._job)                          # a second Enter must not orphan the first timer
+        self._job = self.widget.after(self.DELAY, self._show)
 
     def _leave(self, _event):
-        if self._job:
-            self.widget.after_cancel(self._job)
-            self._job = None
-        if self.tip is not None:
-            self.tip.destroy()
-            self.tip = None
+        if self._inside():                               # pointer only moved onto a child of the same card
+            return
+        self.hide()
 
+    def _press(self, _event):
+        self.hide()
+
+    def _destroyed(self, event):
+        if event.widget is self.widget:
+            self.hide()
+
+    # show / hide
     def _show(self):
         self._job = None
+        if self.tip is not None or not self._inside():
+            return
         try:
             text = self.text_func()
-            if not text or not self.widget.winfo_exists():
+            if not text:
                 return
-            self.tip = tk.Toplevel(self.widget)
-            self.tip.wm_overrideredirect(True)
-            self.tip.wm_geometry("+%d+%d" % (self.widget.winfo_rootx() + 12, self.widget.winfo_rooty() + self.widget.winfo_height() + 4))
-            tk.Label(self.tip, text=text, justify="left", background="#fffbe6", relief="solid",
-                     borderwidth=1, wraplength=420, padx=6, pady=4).pack()
+            Tooltip.hide_active()
+            px, py = self._pointer()
+            tip = tk.Toplevel(self.widget)
+            tip.wm_overrideredirect(True)
+            label = tk.Label(tip, text=text, justify="left", background="#fffbe6", foreground="#1f2937",
+                             relief="solid", borderwidth=1, wraplength=420, padx=6, pady=4)
+            label.pack()
+            tip.update_idletasks()
+            x, y = px + 16, py + 22                      # below-right of the pointer: never under it
+            sw, sh = tip.winfo_screenwidth(), tip.winfo_screenheight()
+            x = max(0, min(x, sw - tip.winfo_reqwidth() - 4))
+            if y + tip.winfo_reqheight() > sh - 4:       # no room below: put it above the pointer
+                y = max(0, py - tip.winfo_reqheight() - 12)
+            tip.wm_geometry("+%d+%d" % (x, y))
+            self.tip = tip
+            Tooltip._active = self
+            self._watch_job = self.widget.after(self.POLL, self._watch)
+            self._expire_job = self.widget.after(self.LIFETIME, self.hide)
         except tk.TclError:
-            self.tip = None
+            self.hide()
+
+    def _watch(self):
+        self._watch_job = None
+        if self.tip is None:
+            return
+        if not self._inside():
+            self.hide()
+            return
+        try:
+            self._watch_job = self.widget.after(self.POLL, self._watch)
+        except tk.TclError:
+            self.hide()
+
+    def _cancel(self, job):
+        if job is not None:
+            try:
+                self.widget.after_cancel(job)
+            except tk.TclError:
+                pass
+
+    def hide(self):
+        for name in ("_job", "_watch_job", "_expire_job"):
+            self._cancel(getattr(self, name))
+            setattr(self, name, None)
+        tip, self.tip = self.tip, None
+        if tip is not None:
+            try:
+                tip.destroy()
+            except tk.TclError:
+                pass
+        if Tooltip._active is self:
+            Tooltip._active = None
+
+    @classmethod
+    def hide_active(cls):
+        if cls._active is not None:
+            cls._active.hide()
 
 
 class MetricCard(tk.Frame):
+    """One value. The big number shrinks to the bold font when it would not fit, and the unit
+    drops under the number when both do not fit in one line, so nothing is clipped or split
+    (an IP address is never broken across two lines)."""
+
     def __init__(self, parent, fonts, bg):
         super().__init__(parent, bg=bg, highlightbackground=CARD_BORDER, highlightthickness=1, padx=8, pady=6)
+        self.fonts, self._px, self._text, self._unit_text = fonts, 190, "", ""
         self.label = tk.Label(self, bg=bg, fg="#4b5563", anchor="w", font=fonts["small"])
         self.label.pack(fill="x")
         row = tk.Frame(self, bg=bg)
         row.pack(fill="x")
+        self.row = row
         self.value = tk.Label(row, bg=bg, anchor="w", font=fonts["value"])
-        self.value.pack(side="left")
-        self.unit = tk.Label(row, bg=bg, fg="#6b7280", anchor="w", font=fonts["small"])
-        self.unit.pack(side="left", padx=(4, 0), pady=(4, 0))
-        self.note = tk.Label(self, bg=bg, fg="#6b7280", anchor="w", font=fonts["small"], justify="left")
+        self.value.grid(row=0, column=0, sticky="w")
+        self.unit = tk.Label(row, bg=bg, fg="#4b5563", anchor="w", font=fonts["small"])
+        self.unit.grid(row=0, column=1, sticky="w", padx=(4, 0), pady=(4, 0))
+        self.note = tk.Label(self, bg=bg, fg="#4b5563", anchor="w", font=fonts["small"], justify="left")
         self.note.pack(fill="x")
-        self.set_wrap(190)
         self.metric = None
-        for w in (self, self.label, row, self.value, self.unit, self.note):
-            Tooltip(w, lambda: nv.metric_tooltip(self.metric) if self.metric else "")
+        self.set_wrap(190)
+        tip = Tooltip(self, lambda: nv.metric_tooltip(self.metric) if self.metric else "")
+        for w in (self.label, row, self.value, self.unit, self.note):
+            tip.attach(w)
 
     def set_metric(self, m):
         self.metric = m
-        text, unit = nv.value_text(m)
+        self._text, self._unit_text = nv.value_text(m)
         self.label.config(text=m["label"])
-        self.value.config(text=text, fg=STATUS_COLORS.get(m["status"], "#1f2937"))
-        self.unit.config(text=unit)
+        self.value.config(text=self._text, fg=STATUS_COLORS.get(m["status"], "#1f2937"))
+        self.unit.config(text=self._unit_text)
         reason = m.get("reason") if m["status"] != tm.AVAILABLE else None
         self.note.config(text=reason or "")
+        self._fit()
 
     def set_wrap(self, px):
+        self._px = px
         for w in (self.label, self.note, self.value):
             w.config(wraplength=px, justify="left")
+        self._fit()
+
+    def _fit(self):
+        px = max(60, self._px)
+        big, bold = self.fonts["value"], self.fonts["bold"]
+        font = big if big.measure(self._text) <= px else bold
+        self.value.config(font=font)
+        unit_px = self.fonts["small"].measure(self._unit_text) + 8 if self._unit_text else 0
+        beside = font.measure(self._text) + unit_px <= px
+        if beside:
+            self.unit.grid_configure(row=0, column=1, padx=(4, 0), pady=(4, 0))
+        else:
+            self.unit.grid_configure(row=1, column=0, padx=0, pady=0)
+
+
+class SmoothScroller:
+    """Glides a canvas to a target position instead of jumping a whole step per wheel click.
+
+    Each wheel notch (Windows delta 120, or Linux button 4/5) moves the TARGET by STEP pixels;
+    a ~60 fps timer eases the canvas towards it (each frame covers EASE of the remaining
+    distance), so it starts fast and settles softly. Notches add up, precision touchpads
+    (small deltas) scroll in proportion, it never overshoots or leaves the content, and it
+    re-reads the real position when the user dragged the scrollbar."""
+
+    STEP, EASE, FRAME_MS = 72, 0.25, 16
+
+    def __init__(self, canvas):
+        self.canvas = canvas
+        self._job = None
+        self._cur = self._target = 0.0
+
+    @property
+    def animating(self):
+        return self._job is not None
+
+    def _total(self):
+        try:
+            x0, y0, x1, y1 = (float(v) for v in str(self.canvas.cget("scrollregion")).split())
+            return y1 - y0
+        except (ValueError, tk.TclError):
+            box = self.canvas.bbox("all")
+            return float(box[3] - box[1]) if box else 0.0
+
+    def _max(self):
+        c = self.canvas
+        border = 2 * (int(str(c.cget("highlightthickness"))) + int(str(c.cget("borderwidth"))))
+        return max(0.0, self._total() - (c.winfo_height() - border))
+
+    def wheel(self, delta=None, button=None):
+        if delta:
+            px = -delta / 120.0 * self.STEP
+        else:
+            px = self.STEP if button == 5 else -self.STEP
+        total = self._total()
+        if total <= 0 or self._max() <= 0:
+            return
+        if not self.animating:                                   # start from where the view really is
+            now = self.canvas.yview()[0] * total
+            if abs(now - self._target) > 2:                      # user dragged the scrollbar; not Tk's 2 px highlight offset
+                self._cur = self._target = now
+        self._target = min(self._max(), max(0.0, self._target + px))
+        if not self.animating:
+            self._job = self.canvas.after(self.FRAME_MS, self._frame)
+
+    def _frame(self):
+        self._job = None
+        total = self._total()
+        if total <= 0:
+            return
+        diff = self._target - self._cur
+        self._cur = self._target if abs(diff) < 1.0 else self._cur + diff * self.EASE
+        self.canvas.yview_moveto(self._cur / total)
+        if self._cur != self._target:
+            self._job = self.canvas.after(self.FRAME_MS, self._frame)
+
+    def stop(self):
+        if self._job is not None:
+            try:
+                self.canvas.after_cancel(self._job)
+            except tk.TclError:
+                pass
+            self._job = None
 
 
 class LayerPanel(ttk.Frame):
@@ -118,13 +303,20 @@ class LayerPanel(ttk.Frame):
         self.rowconfigure(1, weight=1)
         head = ttk.Frame(self)
         head.grid(row=0, column=0, columnspan=2, sticky="ew", padx=4)
-        self.chip = tk.Canvas(head, width=14, height=14, highlightthickness=0, bg=bg)
+        self.head = head
         self.title = ttk.Label(head, text="", font=fonts["bold"])
-        self.title.pack(side="left")
-        self.status = ttk.Label(head, text="", foreground="#374151")
+        self.title.grid(row=0, column=0, sticky="w")
+        self.badge = ttk.Frame(head)                      # status chip: shape + words
+        self.chip = tk.Canvas(self.badge, width=14, height=14, highlightthickness=0, bg=bg)
+        self.status = ttk.Label(self.badge, text="", foreground="#374151")
+        self.chip.pack(side="left", padx=(0, 4))
+        self.status.pack(side="left")
+        head.bind("<Configure>", lambda e: self._layout_head())
         self.hide_na = False
-        self.canvas = tk.Canvas(self, highlightthickness=0, bg=bg)
-        self.scroll = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.canvas = tk.Canvas(self, highlightthickness=0, bg=bg, yscrollincrement=24)
+        self.scroller = SmoothScroller(self.canvas)
+        self.scroll = ttk.Scrollbar(self, orient="vertical", command=self._scrollbar_command)
+        self.scroll.bind("<ButtonPress-1>", lambda e: self.scroller.stop(), add="+")
         self.canvas.configure(yscrollcommand=self.scroll.set)
         self.canvas.grid(row=1, column=0, sticky="nsew")
         self.scroll.grid(row=1, column=1, sticky="ns")
@@ -146,10 +338,20 @@ class LayerPanel(ttk.Frame):
         self._width = 0
 
     # scrolling
+    def _scrollbar_command(self, *args):
+        self.scroller.stop()                                   # the user is dragging: no gliding against the hand
+        self.canvas.yview(*args)
+
     def _grab_wheel(self, _e):
-        self.canvas.bind_all("<MouseWheel>", lambda e: self.canvas.yview_scroll(-1 if e.delta > 0 else 1, "units"))
-        self.canvas.bind_all("<Button-4>", lambda e: self.canvas.yview_scroll(-1, "units"))
-        self.canvas.bind_all("<Button-5>", lambda e: self.canvas.yview_scroll(1, "units"))
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.canvas.bind_all(seq, self._on_wheel)
+
+    def _on_wheel(self, event):
+        w = event.widget
+        if isinstance(w, ttk.Treeview) and w.yview() != (0.0, 1.0):
+            return None                                        # a table that scrolls itself keeps the wheel
+        self.scroller.wheel(delta=getattr(event, "delta", 0) or None, button=getattr(event, "num", None))
+        return "break"
 
     def _release_wheel(self, _e):
         for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
@@ -198,15 +400,28 @@ class LayerPanel(ttk.Frame):
 
     # content
     def set_status(self, shape, color, text):
-        """Status chip beside the panel title: shape + words (+ colour), never colour alone."""
+        """Status chip beside the panel title: shape + words (+ colour), never colour alone.
+        In a narrow panel it moves under the title instead of being cut off."""
         if text:
-            self.chip.pack(side="left", padx=(10, 4))
             draw_shape(self.chip, shape, color)
             self.status.config(text=text)
-            self.status.pack(side="left")
+            self._has_status = True
         else:
-            self.chip.pack_forget()
-            self.status.pack_forget()
+            self._has_status = False
+            self.badge.grid_remove()
+        self._layout_head()
+
+    def _layout_head(self):
+        if not getattr(self, "_has_status", False):
+            return
+        room = self.head.winfo_width() - self.title.winfo_reqwidth() - 24
+        need = self.badge.winfo_reqwidth()
+        beside = need <= room
+        pos = (0, 1) if beside else (1, 0)
+        if getattr(self, "_head_pos", None) == pos:
+            return                                 # grid() would fire <Configure> again: no loop
+        self._head_pos = pos
+        self.badge.grid(row=pos[0], column=pos[1], sticky="w", padx=(10 if beside else 0, 0))
 
     def show_message(self, title, text, status=None):
         self.title.config(text=title)
@@ -222,9 +437,9 @@ class LayerPanel(ttk.Frame):
         self.message.pack_forget()
         metrics = [m for m in layer["metrics"] if not self.hide_na or m["status"] == tm.AVAILABLE]
         hidden = len(layer["metrics"]) - len(metrics)
-        self.summary.config(text="%s - %s%s%s" % (nv.layer_summary(layer), nv.LAYER_STATUS_TEXT.get(layer["status"], ""),
-                                                    "" if layer.get("age_s") is None else "; oldest source %.0f s old" % layer["age_s"],
-                                                    "; %d not-available value%s hidden" % (hidden, "" if hidden == 1 else "s") if hidden else ""))
+        self.summary.config(text="%s%s%s" % (nv.layer_summary(layer),
+                                              "" if layer.get("age_s") is None else "; oldest source %.0f s old" % layer["age_s"],
+                                              "; %d not-available value%s hidden" % (hidden, "" if hidden == 1 else "s") if hidden else ""))
         self.summary.pack(fill="x", padx=6, pady=(2, 0))
         self.cards_frame.pack(fill="x", padx=2)
         self.tables_frame.pack(fill="x", padx=2)
@@ -333,12 +548,16 @@ class NetworkStackDashboard(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self.close)
         self._apply_mode()
         self.show_remote([])
+        self.update_idletasks()                      # never let the header or the option row be clipped
+        need = max(self.head.winfo_reqwidth(), self.bar_left.winfo_reqwidth(), self.bar_right.winfo_reqwidth())
+        self.minsize(max(900, need + 24), 560)
 
     # ---- construction
     def _build_header(self):
         head = ttk.Frame(self, padding=(10, 8, 10, 0))
         head.pack(fill="x")
         head.columnconfigure(1, weight=1)
+        self.head = head
         self.dot = tk.Canvas(head, width=18, height=18, highlightthickness=0, bg=self.bg)
         draw_shape(self.dot, "circle", FRESH_COLORS["local"], 18)
         self.dot.grid(row=0, column=0, rowspan=2, padx=(0, 8))
@@ -349,6 +568,8 @@ class NetworkStackDashboard(tk.Toplevel):
         actions = ttk.Frame(head)
         actions.grid(row=0, column=2, rowspan=2, sticky="e")
         ttk.Button(actions, text="Refresh", command=self.controller.refresh).pack(side="left")
+        self.record_btn = ttk.Button(actions, text="Start recording", command=self._toggle_recording)
+        self.record_btn.pack(side="left", padx=(6, 0))
         copy = ttk.Menubutton(actions, text="Copy evidence")
         menu = tk.Menu(copy, tearoff=False)
         menu.add_command(label="This computer", command=lambda: self._copy("local"))
@@ -358,25 +579,46 @@ class NetworkStackDashboard(tk.Toplevel):
         self.copy_menu = menu
         bar = ttk.Frame(self, padding=(10, 6, 10, 0))
         bar.pack(fill="x")
-        ttk.Label(bar, text="Show:").pack(side="left")
+        self.bar = bar
+        self.bar_left = ttk.Frame(bar)
+        self.bar_right = ttk.Frame(bar)
+        self.bar_left.grid(row=0, column=0, sticky="w")
+        bar.columnconfigure(0, weight=1)
+        ttk.Label(self.bar_left, text="Show:").pack(side="left")
         self._mode_buttons = {}
         for value, text in MODES:
-            btn = ttk.Radiobutton(bar, text=text, value=value, variable=self.mode, style="Toolbutton",
+            btn = ttk.Radiobutton(self.bar_left, text=text, value=value, variable=self.mode, style="Toolbutton",
                                   command=self._apply_mode)
             btn.pack(side="left", padx=(4, 0))
             self._mode_buttons[value] = btn
-        self.picker = ttk.Combobox(bar, state="readonly", width=24, values=[])
+        self.picker = ttk.Combobox(self.bar_left, state="readonly", width=24, values=[])
         self.picker.bind("<<ComboboxSelected>>", self._on_pick)
-        self.share_box = ttk.Checkbutton(bar, text="Share my machine details with the other side",
+        self.hide_box = ttk.Checkbutton(self.bar_right, text="Hide values that are not available",
+                                        variable=self.hide_na, command=self._rerender)
+        self.hide_box.pack(side="left", padx=(0, 14))
+        self.share_box = ttk.Checkbutton(self.bar_right, text="Share my machine details with the other side",
                                          variable=self.share, command=lambda: self.controller.set_share(self.share.get()))
-        self.share_box.pack(side="right")
+        self.share_box.pack(side="left")
         Tooltip(self.share_box, lambda: "When off, the other side is told you are not sharing and sees no values "
                                         "from this computer. Nothing else is sent in its place.")
-        self.hide_box = ttk.Checkbutton(bar, text="Hide values that are not available", variable=self.hide_na,
-                                        command=self._rerender)
-        self.hide_box.pack(side="right", padx=(0, 14))
-        self.local_fresh = ttk.Label(self, text="", padding=(10, 4, 10, 0))
-        self.local_fresh.pack(fill="x")
+        bar.bind("<Configure>", self._layout_bar)
+        info = ttk.Frame(self, padding=(10, 4, 10, 0))
+        info.pack(fill="x")
+        self.local_fresh = ttk.Label(info, text="")
+        self.local_fresh.pack(side="left")
+        self.rec_label = ttk.Label(info, text="", foreground="#374151")
+        self.rec_label.pack(side="left")
+        self.open_btn = ttk.Button(info, text="Open folder", command=self._open_recording_folder)
+
+    def _layout_bar(self, event=None):
+        """Options sit on the right of the Show row; when the window is too narrow they drop to
+        their own row instead of being clipped."""
+        width = self.bar.winfo_width()
+        same_row = self.bar_left.winfo_reqwidth() + self.bar_right.winfo_reqwidth() + 40 <= width
+        want = (0, 1, "e") if same_row else (1, 0, "w")
+        if getattr(self, "_bar_pos", None) != want:
+            self._bar_pos = want
+            self.bar_right.grid(row=want[0], column=want[1], sticky=want[2], pady=(0 if same_row else 4, 0))
 
     def _build_strip(self):
         """Encapsulation model as ONE explanatory line (a teaching model, not telemetry).
@@ -385,7 +627,10 @@ class NetworkStackDashboard(tk.Toplevel):
         ttk.Label(self, text="Each layer wraps the data from the layer above:  " + "  \u2192  ".join(nv.ENCAPSULATION) +
                              ".  (A teaching model; every value below is measured on the computer named in its panel.)",
                   foreground="#4b5563", padding=(10, 4, 10, 0), font=self.fonts["small"],
-                  wraplength=900, justify="left").pack(fill="x")
+                  wraplength=900, justify="left")
+        self._strip_note = self.winfo_children()[-1]
+        self._strip_note.pack(fill="x")
+        self._strip_note.bind("<Configure>", lambda e: self._strip_note.config(wraplength=max(300, e.width - 20)))
 
     def _build_tabs(self):
         self.tabs = ttk.Notebook(self)
@@ -440,8 +685,51 @@ class NetworkStackDashboard(tk.Toplevel):
     # ---- behaviour
     def close(self):
         controller = self.controller
+        controller.stop_recording()
         self.destroy()
         controller.view_closed()
+
+    # ---- recording (both computers -> CSV files; see recorder.py)
+    def _toggle_recording(self):
+        if self.controller.recording:
+            self.controller.stop_recording()
+        else:
+            try:
+                self.controller.start_recording()
+            except OSError as exc:
+                self.rec_label.config(text="Recording could not start: %s" % exc)
+                return
+        self._refresh_recording()
+
+    def _refresh_recording(self):
+        rec = self.controller.recorder
+        if rec is None:
+            self.record_btn.config(text="Start recording")
+            self.rec_label.config(text="")
+            self.open_btn.pack_forget()
+            return
+        if rec.active:
+            self.record_btn.config(text="Stop recording")
+            self.rec_label.config(text="Recording to %s  -  %s rows written" % (rec.path, format(sum(rec.rows.values()), ",")))
+        else:
+            self.record_btn.config(text="Start recording")
+            if rec.last_error:
+                self.rec_label.config(text="Recording stopped: %s (files so far are in %s)" % (rec.last_error, rec.path))
+            else:
+                self.rec_label.config(text="Saved to %s  -  %s rows" % (rec.path, format(sum(rec.rows.values()), ",")))
+        self.open_btn.pack(side="left", padx=(8, 0))
+
+    def _open_recording_folder(self):
+        rec = self.controller.recorder
+        if rec is None or not rec.path:
+            return
+        try:
+            if hasattr(os, "startfile"):
+                os.startfile(rec.path)
+            else:
+                subprocess.Popen(["xdg-open", rec.path])
+        except Exception as exc:
+            self.rec_label.config(text="Could not open the folder: %s" % exc)
 
     def _copy(self, which):
         text = self.controller.evidence_text(which)
@@ -508,6 +796,7 @@ class NetworkStackDashboard(tk.Toplevel):
                                   "1703 or later is needed). App RTT and skipped frames are still real measurements.")
 
     def show_local(self, data, freshness):
+        self._refresh_recording()
         self._local = data
         self._local_last = (data, freshness)
         meta = data["meta"]
@@ -517,7 +806,6 @@ class NetworkStackDashboard(tk.Toplevel):
         self.sub.config(text="Platform: %s    Interface: %s    Collector: %s" % (
             meta.get("platform", "?"), iface or "not identified",
             "running" if meta.get("collector_running") else "starting"))
-        self.local_fresh.config(text="This computer: %s" % freshness)
         who = "This computer (%s)" % ("Host" if self.role == "host" else "Viewer")
         for key in nv.LAYER_ORDER:
             layer = data["layers"].get(key)

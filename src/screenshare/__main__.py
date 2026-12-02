@@ -1,3 +1,5 @@
+import sys
+
 from screenshare.app import main
 
-main()
+sys.exit(main())

@@ -192,6 +192,8 @@ def value_text(m):
     if unit == "s":
         return format_duration(value), ""
     if unit == "ms":
+        if value >= 60000:                        # e.g. connection age: 440636 ms reads as 7:20
+            return format_duration(value / 1000.0), ""
         return "%.2f" % value, "ms"
     if unit in ("Mbit/s", "KiB/s", "frames/s"):
         return "%.1f" % value, unit
