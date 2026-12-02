@@ -381,10 +381,12 @@ class Dashboard(unittest.TestCase):
             self.assertTrue(any("Recording" in t and "rows" in t for t in texts(dash)))
             dash.record_btn.invoke()                                     # stop
             self.assertEqual(dash.record_btn.cget("text"), "Start recording")
-            rows = list(csv.DictReader(open(os.path.join(folder, "metrics.csv"), newline="", encoding="utf-8-sig")))
+            with open(os.path.join(folder, "metrics.csv"), newline="", encoding="utf-8-sig") as fh:
+                rows = list(csv.DictReader(fh))
             self.assertEqual({r["side"] for r in rows}, {"this", "remote"})
             self.assertEqual({r["computer"] for r in rows if r["side"] == "remote"}, {e["parsed"]["meta"]["computer"]})
-            self.assertTrue(json.load(open(os.path.join(folder, "session.json"), encoding="utf-8"))["finished"])
+            with open(os.path.join(folder, "session.json"), encoding="utf-8") as fh:
+                self.assertTrue(json.load(fh)["finished"])
         finally:
             del os.environ["SCREENSHARE_RECORDINGS"]
 
@@ -400,7 +402,8 @@ class Dashboard(unittest.TestCase):
             folder = w.stack.recorder.path
             dash.close()
             self.assertFalse(w.stack.recording)
-            self.assertTrue(json.load(open(os.path.join(folder, "session.json"), encoding="utf-8"))["finished"])
+            with open(os.path.join(folder, "session.json"), encoding="utf-8") as fh:
+                self.assertTrue(json.load(fh)["finished"])
         finally:
             del os.environ["SCREENSHARE_RECORDINGS"]
 

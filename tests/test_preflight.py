@@ -9,7 +9,8 @@ from screenshare import preflight as pf
 class Preflight(unittest.TestCase):
     def test_required_list_matches_pyproject(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        text = open(os.path.join(root, "pyproject.toml"), encoding="utf-8").read()
+        with open(os.path.join(root, "pyproject.toml"), encoding="utf-8") as fh:
+            text = fh.read()
         block = re.search(r"dependencies\s*=\s*\[(.*?)\]", text, re.S).group(1)
         declared = sorted(re.findall(r'"([^"]+)"', block))
         self.assertEqual(sorted(spec for _mod, _pip, spec in pf.REQUIRED), declared)

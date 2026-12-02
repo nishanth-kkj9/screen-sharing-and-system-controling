@@ -168,10 +168,12 @@ class Recording(unittest.TestCase):
 
     def test_session_json_describes_the_files_and_is_finished_on_stop(self):
         self.r.record(snap(), [entry()])
-        info = json.load(open(os.path.join(self.path, "session.json"), encoding="utf-8"))
+        with open(os.path.join(self.path, "session.json"), encoding="utf-8") as fh:
+            info = json.load(fh)
         self.assertEqual((info["role"], info["finished"]), ("host", False))
         self.r.stop()
-        info = json.load(open(os.path.join(self.path, "session.json"), encoding="utf-8"))
+        with open(os.path.join(self.path, "session.json"), encoding="utf-8") as fh:
+            info = json.load(fh)
         self.assertTrue(info["finished"])
         self.assertEqual(info["rows"]["metrics"], len(self.metrics()))
         for key in ("started_local", "started_utc", "stopped_local", "timezone_offset", "platform", "python", "columns", "how_to_read"):
