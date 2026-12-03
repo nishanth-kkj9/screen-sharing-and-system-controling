@@ -158,9 +158,10 @@ class Recording(unittest.TestCase):
         self.r.record(data, [])
         row = next(x for x in self.metrics() if x["metric_id"] == "phy.ssid")
         self.assertEqual(row["value"], "'=HYPERLINK(\"http://x\")")
-        neg = next((x for x in self.metrics() if x["metric_id"] == "phy.rssi" and x["value"]), None)
-        if neg:
-            self.assertFalse(neg["value"].startswith("'"))                   # real negative numbers untouched
+        data["layers"]["physical"]["metrics"][1] = tm.metric("phy.test_neg", "t", -60, "dBm", "s", "wireless_link", tm.AVAILABLE)
+        self.r.record(data, [])
+        neg = next(x for x in self.metrics() if x["metric_id"] == "phy.test_neg")
+        self.assertFalse(neg["value"].startswith("'"))                       # real negative numbers untouched
 
     def test_file_is_readable_while_recording(self):
         self.r.record(snap(), [])

@@ -9,6 +9,7 @@ The fix task and the approved extension are finished and committed on `feat/tran
 3. Automated tests never move the real mouse and never grant control on the student's PC. Stop any running Host before the suite (it uses port 5000).
 4. Start-up package check (`preflight.py`, approved 2026-12-02): stdlib only, asks before pip, installs only `mss`/`Pillow`/`PyAutoGUI`.
 5. Dashboard recording (`recorder.py`, approved 2026-12-02): stdlib only, writes CSV/JSON files from values already shown in the dashboard, nothing is sent over the network.
+- src/screenshare/trends.py is approved: history for the Graphs tab; it only stores values the dashboard already shows.
 
 ## Approved extension: Network Stack Dashboard (2026-11-28)
 The student approved the five-layer dashboard and its **telemetry v1** messages (`TELEMETRY`, `TELEMETRY_SUBSCRIBE`, feature-negotiated in JOIN / JOIN_ACCEPT, plus `Outbox.put_control_soft`). This is the only protocol addition; port, header, Viewer limit and runtime packages are unchanged. Rules for further work on it: show only values a source really supplied (otherwise N/A / Not supported / Permission required with a reason, never 0); label scope (session, per_connection, host_wide, interface, wireless_link); never run collection on the capture or TCP threads; add no dependency. Docs: `DASHBOARD_ARCHITECTURE.md` section 0, `docs/DASHBOARD_IMPLEMENTATION.md`, `docs/DASHBOARD_RESEARCH.md`.

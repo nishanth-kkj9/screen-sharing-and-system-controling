@@ -320,6 +320,10 @@ def parse_link(result):
                     "rx_errors": _num(counters.get("ReceivedPacketErrors")),
                     "tx_discards": _num(counters.get("OutboundDiscardedPackets")),
                     "tx_errors": _num(counters.get("OutboundPacketErrors")),
+                    "rx_multicast": _num(counters.get("ReceivedMulticastPackets")),
+                    "rx_broadcast": _num(counters.get("ReceivedBroadcastPackets")),
+                    "tx_multicast": _num(counters.get("SentMulticastPackets")),
+                    "tx_broadcast": _num(counters.get("SentBroadcastPackets")),
                 } if counters else None,
                 "counters_error": errors.get("counters") if not counters else None,
             })
@@ -645,7 +649,9 @@ def linux_adapters(root="/sys/class/net"):
                          "rx_discards": _read_int(os.path.join(stats, "rx_dropped")),
                          "rx_errors": _read_int(os.path.join(stats, "rx_errors")),
                          "tx_discards": _read_int(os.path.join(stats, "tx_dropped")),
-                         "tx_errors": _read_int(os.path.join(stats, "tx_errors"))},
+                         "tx_errors": _read_int(os.path.join(stats, "tx_errors")),
+                         "rx_multicast": mult, "rx_broadcast": None,
+                         "tx_multicast": None, "tx_broadcast": None},
             "counters_error": None, "_mcast": mult})
     return section("ok", adapters)
 
@@ -722,6 +728,30 @@ def linux_dns():
     return section("ok", [{"index": None, "alias": "resolv.conf", "family": "IPv4", "servers": servers}])
 
 
+_IP6_SNMP6 = {"in_receives": "Ip6InReceives", "in_hdr_errors": "Ip6InHdrErrors",
+              "in_addr_errors": "Ip6InAddrErrors", "forw_datagrams": "Ip6OutForwDatagrams",
+              "in_unknown_protos": "Ip6InUnknownProtos", "in_discards": "Ip6InDiscards",
+              "in_delivers": "Ip6InDelivers", "out_requests": "Ip6OutRequests",
+              "out_discards": "Ip6OutDiscards", "out_no_routes": "Ip6OutNoRoutes",
+              "reasm_reqds": "Ip6ReasmReqds", "reasm_oks": "Ip6ReasmOKs", "reasm_fails": "Ip6ReasmFails",
+              "frag_oks": "Ip6FragOKs", "frag_fails": "Ip6FragFails", "frag_creates": "Ip6FragCreates"}
+
+
+def linux_snmp6(path="/proc/net/snmp6"):
+    """/proc/net/snmp6 -> the same normalised IPv6 counters as IP Helper, or None when the file
+    is missing or holds none of them (IPv6 disabled)."""
+    text = _read(path)
+    if not text:
+        return None
+    values = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].isdigit():
+            values[parts[0]] = int(parts[1])
+    data = {key: values[name] for key, name in _IP6_SNMP6.items() if name in values}
+    return data or None
+
+
 def linux_snmp(now):
     """/proc/net/snmp -> the same normalised counters as IP Helper (IPv4 only)."""
     text = _read("/proc/net/snmp")
@@ -749,7 +779,11 @@ def linux_snmp(now):
 
     def pick(src, mapping):
         return {k: src[v] for k, v in mapping.items() if v in src}
-    return {"ip": section("ok", {"IPv4": pick(ip, ipmap)}, now=now),
+    ip_data = {"IPv4": pick(ip, ipmap)}
+    v6 = linux_snmp6()
+    if v6:
+        ip_data["IPv6"] = v6
+    return {"ip": section("ok", ip_data, now=now),
             "tcp": section("ok", {"IPv4": pick(tcp, tcpmap)}, now=now),
             "udp": section("ok", {"IPv4": pick(udp, udpmap)}, now=now)}
 

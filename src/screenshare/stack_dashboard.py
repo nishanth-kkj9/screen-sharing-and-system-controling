@@ -13,6 +13,7 @@ from tkinter import font as tkfont
 from screenshare import netstack_view as nv
 from screenshare import telemetry as tm
 from screenshare import transport_view
+from screenshare import trends
 
 STATUS_COLORS = {tm.AVAILABLE: "#1f2937", tm.PENDING: "#6b7280", tm.UNSUPPORTED: "#6b7280",
                  tm.PERMISSION: "#b45309", tm.UNAVAILABLE: "#6b7280", tm.DISCONNECTED: "#6b7280",
@@ -438,7 +439,7 @@ class LayerPanel(ttk.Frame):
         metrics = [m for m in layer["metrics"] if not self.hide_na or m["status"] == tm.AVAILABLE]
         hidden = len(layer["metrics"]) - len(metrics)
         self.summary.config(text="%s%s%s" % (nv.layer_summary(layer),
-                                              "" if layer.get("age_s") is None else "; oldest source %.0f s old" % layer["age_s"],
+                                              nv.age_text(layer),
                                               "; %d not-available value%s hidden" % (hidden, "" if hidden == 1 else "s") if hidden else ""))
         self.summary.pack(fill="x", padx=6, pady=(2, 0))
         self.cards_frame.pack(fill="x", padx=2)
@@ -481,13 +482,30 @@ class LayerPanel(ttk.Frame):
         for name in order:
             self._tables[name][0].pack(fill="x", padx=4, pady=(6, 0))
 
+    def _table_fonts(self):
+        """(body font, heading font) exactly as the Treeview draws them. Measuring with any other
+        font (the old code used the smaller card font) makes columns too narrow and clips the text."""
+        if self.fonts.get("table_fonts") is None:
+            style = ttk.Style(self)
+
+            def font_of(widget_style, fallback):
+                value = style.lookup(widget_style, "font") or fallback
+                try:
+                    return tkfont.Font(root=self, font=value)
+                except tk.TclError:
+                    return tkfont.Font(root=self, font=fallback)
+            body_style = "Host.Treeview" if self.fonts.get("tree_style") else "Treeview"
+            self.fonts["table_fonts"] = (font_of(body_style, "TkDefaultFont"),
+                                         font_of("Treeview.Heading", "TkHeadingFont"))
+        return self.fonts["table_fonts"]
+
     def _fit_columns(self, tree, columns, rows):
         """Every column is wide enough for its heading and its longest value (no clipped text);
         the horizontal scrollbar handles tables wider than the panel."""
-        measure = self.fonts["small"].measure
+        body, head = self._table_fonts()
         for i, col in enumerate(columns):
-            longest = max([measure(str(col))] + [measure(str(r[i])) for r in rows if i < len(r)])
-            tree.column(i, width=min(260, longest + 24), stretch=False)
+            widest = max([head.measure(str(col)) + 24] + [body.measure(str(r[i])) + 20 for r in rows if i < len(r)])
+            tree.column(i, width=max(50, widest), stretch=False)   # no cap: the scrollbar handles wide tables
 
     def _make_table(self, name, columns):
         frame = ttk.LabelFrame(self.tables_frame, text=TABLE_TITLES.get(name, name), padding=4)
@@ -495,13 +513,90 @@ class LayerPanel(ttk.Frame):
                             style="Host.Treeview" if self.fonts.get("tree_style") else "Treeview")
         xscroll = ttk.Scrollbar(frame, orient="horizontal", command=tree.xview)
         tree.configure(xscrollcommand=xscroll.set)
-        measure = self.fonts["small"].measure
+        head = self._table_fonts()[1]
         for i, col in enumerate(columns):
             tree.heading(i, text=col)
-            tree.column(i, width=max(70, measure(col) + 22), minwidth=50, anchor="w", stretch=False)
+            tree.column(i, width=max(70, head.measure(col) + 24), minwidth=50, anchor="w", stretch=False)
         tree.pack(fill="x")
         xscroll.pack(fill="x")
         return (frame, tree, list(columns), None)
+
+
+THIS_COLOR, REMOTE_COLOR = "#1d4ed8", "#b45309"
+
+
+class TrendChart(tk.Canvas):
+    """One live graph. This computer: solid line, round end marker. Remote computer: dashed line,
+    square end marker (colour is never the only cue). A gap in a line means the value was not
+    available; it is never drawn as 0."""
+    LEFT, RIGHT, TOP, BOTTOM = 58, 14, 44, 24
+
+    def __init__(self, parent, fonts, title, unit):
+        super().__init__(parent, height=170, bg="white", highlightthickness=1, highlightbackground=CARD_BORDER)
+        self.fonts, self.title_text, self.unit = fonts, title, unit
+        self.data = ([], [], True, True)
+        self.bind("<Configure>", lambda _e: self.redraw())
+
+    def set_series(self, local, remote, show_local=True, show_remote=True):
+        self.data = (local, remote, show_local, show_remote)
+        self.redraw()
+
+    def _sides(self):
+        local, remote, show_local, show_remote = self.data
+        out = []
+        if show_local:
+            out.append(("This computer", local, THIS_COLOR, None, "round"))
+        if show_remote:
+            out.append(("Remote computer", remote, REMOTE_COLOR, (6, 3), "square"))
+        return out
+
+    def redraw(self):
+        self.delete("all")
+        w, h = self.winfo_width(), self.winfo_height()
+        if w < 140 or h < 100:
+            return                                           # not laid out yet
+        left, top = self.LEFT, self.TOP
+        pw, ph = w - left - self.RIGHT, h - top - self.BOTTOM
+        window = trends.WINDOW_SECONDS
+        sides = self._sides()
+        self.create_text(8, 6, anchor="nw", text="%s (%s)" % (self.title_text, self.unit), font=self.fonts["bold"])
+        x = 8
+        for label, points, color, dash, marker in sides:               # legend with the latest value
+            latest = next((v for age, v in reversed(points) if v is not None and age <= trends.GAP_SECONDS), None)
+            self.create_line(x, 31, x + 24, 31, fill=color, width=2, dash=dash)
+            text = "%s: %s" % (label, "not available" if latest is None else trends.tick_text(latest))
+            item = self.create_text(x + 30, 31, anchor="w", text=text, font=self.fonts["small"])
+            x = self.bbox(item)[2] + 16
+        values = [v for _l, points, *_rest in sides for _a, v in points if v is not None]
+        top_value = trends.nice_ceiling(max(values)) if values else 1.0
+        for i in range(5):                                             # grid and y labels
+            y = top + ph - ph * i / 4.0
+            self.create_line(left, y, left + pw, y, fill="#e5e7eb")
+            if values:
+                self.create_text(left - 6, y, anchor="e", text=trends.tick_text(top_value * i / 4.0),
+                                 font=self.fonts["small"], fill="#4b5563")
+        for frac, text in ((0.0, "-%d s" % window), (0.5, "-%d s" % (window / 2)), (1.0, "now")):
+            self.create_text(left + pw * frac, top + ph + 4, anchor="n" if 0 < frac < 1 else ("nw" if frac == 0 else "ne"),
+                             text=text, font=self.fonts["small"], fill="#4b5563")
+        self.create_rectangle(left, top, left + pw, top + ph, outline=CARD_BORDER)
+        if not values:
+            self.create_text(left + pw / 2, top + ph / 2, width=max(80, pw - 20), justify="center",
+                             text="No values yet. A line appears when this value is available.",
+                             font=self.fonts["small"], fill="#4b5563")
+            return
+        for _label, points, color, dash, marker in sides:
+            for run in trends.runs(points):
+                coords = [(left + (window - age) / window * pw, top + ph - v / top_value * ph) for age, v in run]
+                if len(coords) >= 2:
+                    self.create_line(*[c for xy in coords for c in xy], fill=color, width=2, dash=dash)
+            last = next((r[-1] for r in reversed(trends.runs(points)) if r), None)
+            if last and last[0] <= trends.GAP_SECONDS:
+                cx = left + (window - last[0]) / window * pw
+                cy = top + ph - last[1] / top_value * ph
+                if marker == "round":
+                    self.create_oval(cx - 4, cy - 4, cx + 4, cy + 4, fill=color, outline=color)
+                else:
+                    self.create_rectangle(cx - 4, cy - 4, cx + 4, cy + 4, fill=color, outline=color)
 
 
 TABLE_TITLES = {
@@ -542,6 +637,7 @@ class NetworkStackDashboard(tk.Toplevel):
         self._remote_entries = []
         self._remote_id = None
         self._stats = {"viewers": []}
+        self._trend_last = None
         self._build_header()
         self._build_strip()
         self._build_tabs()
@@ -567,6 +663,14 @@ class NetworkStackDashboard(tk.Toplevel):
         self.sub.grid(row=1, column=1, sticky="w")
         actions = ttk.Frame(head)
         actions.grid(row=0, column=2, rowspan=2, sticky="e")
+
+        def fit_heading(event=None):
+            wrap = max(200, head.winfo_width() - actions.winfo_reqwidth() - 40)
+            if self.heading.cget("wraplength") != wrap:   # every set re-lays out: guard the loop
+                self.heading.config(wraplength=wrap)
+                self.sub.config(wraplength=wrap)
+        head.bind("<Configure>", fit_heading)
+
         ttk.Button(actions, text="Refresh", command=self.controller.refresh).pack(side="left")
         self.record_btn = ttk.Button(actions, text="Start recording", command=self._toggle_recording)
         self.record_btn.pack(side="left", padx=(6, 0))
@@ -609,6 +713,8 @@ class NetworkStackDashboard(tk.Toplevel):
         self.rec_label = ttk.Label(info, text="", foreground="#374151")
         self.rec_label.pack(side="left")
         self.open_btn = ttk.Button(info, text="Open folder", command=self._open_recording_folder)
+        self.same_label = ttk.Label(self, text="", foreground="#374151", justify="left", font=self.fonts["small"])
+        self.same_label.bind("<Configure>", lambda e: self.same_label.config(wraplength=max(300, e.width - 20)))
 
     def _layout_bar(self, event=None):
         """Options sit on the right of the Show row; when the window is too narrow they drop to
@@ -649,7 +755,35 @@ class NetworkStackDashboard(tk.Toplevel):
             self.panels[key] = {"local": local, "remote": remote, "body": body}
             local.show_message("This computer", "Measuring...")
             remote.show_message("Remote computer", "Waiting for the other side...")
+        self._build_graphs()
         self._legacy_widgets()
+
+    def _build_graphs(self):
+        tab = ttk.Frame(self.tabs, padding=4)
+        self.tabs.add(tab, text="  Graphs  ")
+        ttk.Label(tab, text="Live graphs of values already shown on the other tabs (last %d minutes). Solid line: this "
+                            "computer. Dashed line: remote computer. A line stops where a value is not available; "
+                            "nothing is drawn as 0. With several Viewers, the first connection is graphed."
+                            % (trends.WINDOW_SECONDS // 60), foreground="#4b5563", wraplength=1000, justify="left",
+                  font=self.fonts["small"]).pack(fill="x", padx=6, pady=(2, 6))
+        grid = ttk.Frame(tab)
+        grid.pack(fill="both", expand=True)
+        self.charts = {}
+        for i, (cid, title, unit, _extract) in enumerate(trends.CHARTS):
+            chart = TrendChart(grid, self.fonts, title, unit)
+            chart.grid(row=i // 2, column=i % 2, sticky="nsew", padx=4, pady=4)
+            self.charts[cid] = chart
+        for n in (0, 1):
+            grid.columnconfigure(n, weight=1, uniform="graphs")
+            grid.rowconfigure(n, weight=1, uniform="graphs")
+
+    def show_trends(self, store, now):
+        """Redraw the Graphs tab from the controller's history (follows the Show option)."""
+        self._trend_last = (store, now)
+        mode = self.mode.get()
+        for cid, chart in self.charts.items():
+            chart.set_series(store.series("local", None, cid, now), store.series("remote", self._remote_id, cid, now),
+                             mode in ("both", "local"), mode in ("both", "remote"))
 
     def _legacy_widgets(self):
         """Host only: the per-Viewer summary table and the TCP feature explanation the
@@ -755,6 +889,8 @@ class NetworkStackDashboard(tk.Toplevel):
                 panels["remote"].grid(row=0, column=1, sticky="nsew", padx=(4, 0))
             elif mode == "remote":
                 panels["remote"].grid(row=0, column=0, sticky="nsew")
+        if self._trend_last is not None:
+            self.show_trends(*self._trend_last)
 
     def _on_pick(self, _event):
         names = [e["name"] for e in self._remote_entries]
@@ -802,10 +938,10 @@ class NetworkStackDashboard(tk.Toplevel):
         meta = data["meta"]
         self.heading.config(text="Network Stack Dashboard - %s: %s" % ("Host" if self.role == "host" else "Viewer",
                                                                       meta.get("computer", "?")))
-        iface = meta.get("interface")
-        self.sub.config(text="Platform: %s    Interface: %s    Collector: %s" % (
-            meta.get("platform", "?"), iface or "not identified",
+        self.sub.config(text="Platform: %s    %s    Collector: %s" % (
+            meta.get("platform", "?"), nv.connection_path(data),
             "running" if meta.get("collector_running") else "starting"))
+        self._show_same_computer(nv.same_computer_note(data))
         who = "This computer (%s)" % ("Host" if self.role == "host" else "Viewer")
         for key in nv.LAYER_ORDER:
             layer = data["layers"].get(key)
@@ -813,8 +949,17 @@ class NetworkStackDashboard(tk.Toplevel):
             if layer is None:
                 panel.show_message(who, "No data")
             else:
-                panel.show_layer("%s - %s" % (who, meta.get("computer", "?")), layer, key,
+                panel.show_layer("%s: %s" % (who, meta.get("computer", "?")), layer, key,
                                  status=("circle", FRESH_COLORS["local"], "Live - measured here"))
+
+    def _show_same_computer(self, note):
+        if note and self.same_label.cget("text") != note:
+            self.same_label.config(text=note)
+        if note and not self.same_label.winfo_manager():
+            self.same_label.pack(fill="x", padx=10, pady=(2, 0), before=self._strip_note)
+        elif not note and self.same_label.winfo_manager():
+            self.same_label.pack_forget()
+            self.same_label.config(text="")
 
     def show_remote(self, entries):
         self._remote_entries = entries

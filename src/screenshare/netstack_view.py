@@ -13,12 +13,12 @@ from screenshare.transport_view import DASH, format_duration
 LAYERS = (
     ("application", "Application", "message (JSON / JPEG)",
      "The screen-sharing client-server protocol: sessions, frames, throughput, PING/PONG round trip.",
-     "Other application protocols are not used by this application; each one needs its own demonstration."),
+     "HTTP, FTP, e-mail, DNS, TELNET and SSH are not used by this application; each one needs its own demonstration."),
     ("transport", "Transport", "TCP segment / UDP datagram",
      "Kernel TCP evidence per connection (RTT, windows, retransmissions) and host-wide TCP/UDP counters.",
      "Congestion window is sender state kept by the operating system; it is not a field of ordinary packets."),
-    ("network", "Network", "IP packet (datagram)",
-     "IP addresses, gateway, MTU, routing table, ARP/neighbour cache and IP counters of this computer.",
+    ("network", "Network", "IP datagram",
+     "IP addresses (with mask, network, class and type), gateway, MTU, routing table, ARP/neighbour cache and IPv4 / IPv6 counters of this computer.",
      "A route table does not prove that any dynamic routing protocol is running; routing algorithms are shown in a simulator."),
     ("datalink", "Data Link", "frame",
      "Interface identity, MAC address, link state and per-interface traffic, error and discard counters.",
@@ -31,7 +31,7 @@ LAYER_ORDER = tuple(l[0] for l in LAYERS)
 LAYER_TITLE = {l[0]: l[1] for l in LAYERS}
 
 # The encapsulation strip (protocol layering). A teaching model, not telemetry.
-ENCAPSULATION = ("Application data", "TCP segment", "IP packet", "Link frame", "Bits on the medium")
+ENCAPSULATION = ("Application message", "TCP segment", "IP datagram", "Data-link frame", "Bits on the medium")
 
 SCOPE_TEXT = {
     "application": "this application's own work",
@@ -115,6 +115,21 @@ METRIC_INFO = {
     "ip4.reasm_fails": "Datagrams that could not be reassembled.",
     "ip4.frag_oks": "Datagrams successfully fragmented to fit an MTU.",
     "ip4.frag_fails": "Datagrams that needed fragmentation but could not be fragmented.",
+    "ip4.default_ttl": "Time-to-live this computer puts in IPv4 datagrams it creates; every router on the path subtracts 1.",
+    "ip4.forwarding": "Whether this computer forwards IPv4 datagrams between networks (acts as a router). Normally disabled on a PC.",
+    "ip6.default_ttl": "Hop limit this computer puts in IPv6 datagrams it creates; every router on the path subtracts 1.",
+    "ip6.forwarding": "Whether this computer forwards IPv6 datagrams between networks (acts as a router). Normally disabled on a PC.",
+    "ip6.in_receives": "IPv6 datagrams received on all interfaces, including those later discarded.",
+    "ip6.out_requests": "IPv6 datagrams that local programs asked to send.",
+    "ip6.in_delivers": "IPv6 datagrams passed up to a transport protocol.",
+    "ip6.forw_datagrams": "IPv6 datagrams forwarded to another host (routing). Normally 0 on a PC.",
+    "ip6.in_hdr_errors": "IPv6 datagrams dropped for a bad header.",
+    "ip6.in_addr_errors": "IPv6 datagrams dropped because the destination address was not valid for this computer.",
+    "ip6.in_discards": "IPv6 datagrams discarded although valid (for example no buffer space).",
+    "ip6.out_discards": "Outgoing IPv6 datagrams discarded although valid.",
+    "ip6.out_no_routes": "IPv6 datagrams discarded because no route to the destination was found.",
+    "ip6.frag_oks": "IPv6 datagrams this computer split into fragments (only the sending host fragments in IPv6).",
+    "ip6.reasm_oks": "Fragmented IPv6 datagrams successfully put back together.",
     "net.gateway": "Next hop of the best default route (0.0.0.0/0): where non-local traffic is sent.",
     "net.local_ip": "Local IP address of the application's TCP connection.",
     "net.mtu": "Largest IP packet the interface sends without fragmentation.",
@@ -130,6 +145,11 @@ METRIC_INFO = {
     "dl.tx_packets": "Packets sent by this interface (all traffic).",
     "dl.rx_errors": "Received packets the driver counted as errors. Not a frame-check-sequence measurement.",
     "dl.tx_errors": "Packets that failed to transmit.",
+    "app.role": "The Host listens and serves frames (server); each Viewer opens the connection (client).",
+    "dl.rx_multicast": "Frames received addressed to a group of stations (multicast MAC address).",
+    "dl.rx_broadcast": "Frames received addressed to every station on the link (broadcast MAC address).",
+    "dl.tx_multicast": "Frames sent to a group of stations (multicast MAC address).",
+    "dl.tx_broadcast": "Frames sent to every station on the link (broadcast MAC address).",
     "dl.rx_discards": "Received packets the driver dropped although they were error-free.",
     "dl.tx_discards": "Outgoing packets dropped although they were error-free.",
     "phy.adapter": "Adapter model as named by its driver.",
@@ -143,7 +163,6 @@ METRIC_INFO = {
     "phy.wlan_state": "Native Wi-Fi interface state (connected, disconnected, ...).",
     "phy.phy": "Radio standard in use (802.11n, ac, ax, ...) as reported by the driver.",
     "phy.quality": "Driver's link quality, 0 to 100; 0 is about -100 dBm and 100 about -50 dBm.",
-    "phy.rssi": "Signal strength derived from the quality figure; an approximation, not a radio measurement.",
     "phy.channel": "Wi-Fi channel number.",
     "phy.rx_kbps": "Wi-Fi receive rate negotiated with the access point.",
     "phy.tx_kbps": "Wi-Fi transmit rate negotiated with the access point.",
@@ -284,6 +303,50 @@ def remote_status(entry):
     else:
         text = "Waiting for first data"
     return {"state": state, "text": text, "shape": REMOTE_SHAPES.get(state, "ring")}
+
+
+def _is_loopback(ip):
+    return bool(ip) and (str(ip).startswith("127.") or str(ip) == "::1")
+
+
+def _metric_value(layer, metric_id):
+    """Value of an AVAILABLE metric in a layer dict, else None."""
+    for m in (layer or {}).get("metrics", ()):
+        if m["id"] == metric_id:
+            return m["value"] if m["status"] == tm.AVAILABLE else None
+    return None
+
+
+def connection_path(data):
+    """Header text: which interface carries the connection, in words that are true for
+    every case (an adapter, loopback, no connection yet, or an adapter not identified)."""
+    iface = (data.get("meta") or {}).get("interface")
+    if iface:
+        return "Interface: %s" % iface
+    ip = _metric_value((data.get("layers") or {}).get("network"), "net.local_ip")
+    if _is_loopback(ip):
+        return "Connection: this computer (loopback)"
+    if ip:
+        return "Interface: not identified"
+    return "Interface: no connection yet"
+
+
+SAME_COMPUTER_NOTE = ("Both sides of this connection are on the same computer (it uses a loopback address), "
+                      "so the two panels read the same operating system and show nearly the same values. "
+                      "Connect the Viewer from a second computer to compare two different machines.")
+
+
+def same_computer_note(data):
+    """Text when the application connection never leaves this computer, else None.
+    Decided from the connection's real local address, not from computer names."""
+    ip = _metric_value((data.get("layers") or {}).get("network"), "net.local_ip")
+    return SAME_COMPUTER_NOTE if _is_loopback(ip) else None
+
+
+def age_text(layer):
+    """'; oldest reading 13 s old' for the layer summary line ('' when unknown)."""
+    age = layer.get("age_s")
+    return "" if age is None else "; oldest reading %.0f s old" % age
 
 
 def export_text(title, data, freshness=None):

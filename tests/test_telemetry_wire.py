@@ -50,6 +50,9 @@ class FakeView:
     def show_remote(self, entries):
         self.remote = entries
 
+    def show_trends(self, store, now):
+        self.trends = (store, now)
+
 
 def make_client(name="V"):
     import queue

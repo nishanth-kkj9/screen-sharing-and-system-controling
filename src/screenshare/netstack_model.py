@@ -7,6 +7,7 @@ reported with a status and a reason; nothing is defaulted to 0.
 The result is the "data" part of a TELEMETRY message (telemetry.py documents the layout)
 and is also what the local dashboard renders for the local machine, so the local and the
 remote panel always show the same fields."""
+import ipaddress
 import socket
 
 from screenshare import telemetry as tm
@@ -67,6 +68,16 @@ def is_loopback(ip):
     return bool(ip) and (ip.startswith("127.") or ip == "::1")
 
 
+LOOPBACK_NOTE = ("The connection stays inside this computer (same IP at both ends), so the "
+                 "physical adapter does not carry it. Adapter counters below belong to other traffic.")
+LOOPBACK_SHORT = "loopback: no network adapter carries this connection"
+
+
+def short_reason(note):
+    """The one-line form of an adapter note for a metric card (the full text stays in the notes)."""
+    return LOOPBACK_SHORT if note == LOOPBACK_NOTE else note
+
+
 def select_adapter(raw, primary_ip, peer_ip, guess=False):
     """(adapter_dict | None, note) - the adapter that carries the app connection.
 
@@ -76,8 +87,7 @@ def select_adapter(raw, primary_ip, peer_ip, guess=False):
     if not primary_ip:
         return None, "No connection yet, so no adapter is singled out; all adapters are listed."
     if is_loopback(primary_ip) or (peer_ip and primary_ip == peer_ip):
-        return None, ("The connection stays inside this computer (same IP at both ends), so the "
-                      "physical adapter does not carry it. Adapter counters below belong to other traffic.")
+        return None, LOOPBACK_NOTE
     addresses = _sec(raw, "addresses")
     adapters = _sec(raw, "adapters")
     if addresses["state"] != "ok" or adapters["state"] != "ok":
@@ -102,6 +112,8 @@ def application_layer(role, app, now_age=None):
         viewers = app.get("viewers") or []
         sharing = bool(app.get("sharing"))
         m.append(metric("app.state", "Sharing state", "sharing" if sharing else "stopped", "",
+                        "Host application", S_APP))
+        m.append(metric("app.role", "Role in the client-server model", "server (Host)", "",
                         "Host application", S_APP))
         m.append(metric("app.port", "Listening port", app.get("port") if sharing else None, "TCP port",
                         "Host application", S_APP,
@@ -148,6 +160,8 @@ def application_layer(role, app, now_age=None):
         reason = None if connected else "not connected to a Host"
         status = AVAILABLE if connected else tm.DISCONNECTED
         m.append(metric("app.state", "Viewer state", state.replace("_", " "), "", "Viewer application", S_APP))
+        m.append(metric("app.role", "Role in the client-server model", "client (Viewer)", "",
+                        "Viewer application", S_APP))
         m.append(metric("app.host", "Host endpoint", app.get("host") if connected else None, "address:port",
                         "Viewer socket", S_SESSION, status, reason))
         m.append(metric("app.local", "Local endpoint", app.get("local") if connected else None, "address:port",
@@ -253,7 +267,7 @@ def _wide(prefix, family, sec, rates, defs, source, scope=S_HOST):
 
 
 def prefix_key(prefix):
-    return {"ip4": "ip", "tcpw": "tcp_stats", "udpw": "udp_stats"}[prefix]
+    return {"ip4": "ip", "ip6": "ip", "tcpw": "tcp_stats", "udpw": "udp_stats"}[prefix]
 
 
 def transport_layer(role, app, raw, now):
@@ -298,6 +312,8 @@ def transport_layer(role, app, raw, now):
             notes.append("UDP endpoints: showing %d of %d." % (_MAX_ROWS["udp"], len(rows)))
     notes.append("Host-wide TCP/UDP counters cover every program on this computer, not only this application. "
                  "Only IPv4 totals are shown. This project itself uses TCP only; UDP counters are shown for completeness.")
+    notes.append("The slow-start threshold (ssthresh) is not shown: Windows does not report it through the "
+                 "interface this program reads (TCP_INFO_v0), so only the congestion window itself is shown.")
     return tm.layer(m, tables, notes, age_s=_age(raw, ("tcp_stats", "udp_stats", "tcp"), now))
 
 
@@ -335,6 +351,71 @@ def _prefix_len(prefix):
         return 0
 
 
+def describe_address(ip, prefix, family):
+    """(subnet mask, network, class, type) worked out from an address and its prefix length.
+
+    These are DERIVED values (standard rules applied to real input), not readings. Anything that
+    cannot be worked out is None; nothing is guessed. IPv6 has no mask or class."""
+    none = (None, None, None, None)
+    try:
+        addr = ipaddress.ip_address(str(ip).split("%")[0])
+        length = int(prefix)
+        net = ipaddress.ip_interface("%s/%d" % (addr, length)).network
+    except (ValueError, TypeError):
+        return none
+    if addr.version == 4:
+        first = int(str(addr).split(".")[0])
+        cls = "A" if first < 128 else "B" if first < 192 else "C" if first < 224 else "D" if first < 240 else "E"
+        mask = str(net.netmask)
+    else:
+        cls, mask = None, None
+    if addr.is_loopback:
+        kind = "loopback"
+    elif addr.is_link_local:
+        kind = "link-local"
+    elif addr.is_multicast:
+        kind = "multicast"
+    elif addr.is_unspecified:
+        kind = "unspecified"
+    elif addr.version == 6 and addr in ipaddress.ip_network("fc00::/7"):
+        kind = "private (unique local)"
+    elif addr.is_private:
+        kind = "private"
+    elif addr.is_global:
+        kind = "public"
+    else:
+        kind = "special use"
+    return mask, str(net), cls, kind
+
+
+def _ip_config_metrics(prefix, label_ttl, family, sec, source):
+    """Default TTL / hop limit and the forwarding switch, from the same IP statistics read."""
+    data = sec["data"].get(family) if sec["state"] == "ok" and sec["data"] else None
+    if not data:
+        return []
+    out = []
+    if data.get("default_ttl") is not None:
+        out.append(metric("%s.default_ttl" % prefix, label_ttl, data["default_ttl"], "hops", source, S_HOST))
+    forwarding = {1: "enabled", 2: "disabled"}.get(data.get("forwarding"))
+    if forwarding is not None:
+        out.append(metric("%s.forwarding" % prefix, "%s forwarding" % family, forwarding, "", source, S_HOST))
+    return out
+
+
+_IP6_DEFS = [
+    ("in_receives", "IPv6 datagrams received", "datagrams", "datagrams/s"),
+    ("out_requests", "IPv6 datagrams sent (requests)", "datagrams", "datagrams/s"),
+    ("in_delivers", "IPv6 datagrams delivered upward", "datagrams", None),
+    ("forw_datagrams", "IPv6 datagrams forwarded", "datagrams", None),
+    ("in_hdr_errors", "IPv6 received with header errors", "datagrams", None),
+    ("in_addr_errors", "IPv6 received with address errors", "datagrams", None),
+    ("in_discards", "IPv6 received but discarded", "datagrams", None),
+    ("out_discards", "IPv6 outgoing discarded", "datagrams", None),
+    ("out_no_routes", "IPv6 discarded: no route", "datagrams", None),
+    ("frag_oks", "IPv6 datagrams fragmented", "datagrams", None),
+    ("reasm_oks", "IPv6 datagrams reassembled", "datagrams", None)]
+
+
 def network_layer(raw, adapter, adapter_note, primary_ip, now, primary_is_guess=False):
     m, tables, notes = [], {}, []
     rates = raw["rates"] if raw else {}
@@ -353,6 +434,14 @@ def network_layer(raw, adapter, adapter_note, primary_ip, now, primary_is_guess=
         ("reasm_oks", "Datagrams reassembled", "datagrams", None), ("reasm_fails", "Reassembly failures", "datagrams", None),
         ("frag_oks", "Datagrams fragmented", "datagrams", None), ("frag_fails", "Fragmentation failures", "datagrams", None)],
         SRC_IPH + " GetIpStatisticsEx"))
+    m.extend(_ip_config_metrics("ip4", "Default time to live (IPv4)", "IPv4", ipsec, SRC_IPH + " GetIpStatisticsEx"))
+    has_v6 = ipsec["state"] == "ok" and bool(ipsec["data"]) and "IPv6" in ipsec["data"]
+    if has_v6:
+        m.extend(_wide("ip6", "IPv6", ipsec, rates, _IP6_DEFS, SRC_IPH + " GetIpStatisticsEx (IPv6)"))
+        m.extend(_ip_config_metrics("ip6", "Default hop limit (IPv6)", "IPv6", ipsec,
+                                    SRC_IPH + " GetIpStatisticsEx (IPv6)"))
+    elif ipsec["state"] == "ok":
+        notes.append("IPv6 counters: this computer did not report any (the IPv6 stack may be disabled).")
     # interface-specific configuration
     addresses, ipif, routes = _sec(raw, "addresses"), _sec(raw, "ipif"), _sec(raw, "routes")
     dns = _sec(raw, "dns")
@@ -382,12 +471,19 @@ def network_layer(raw, adapter, adapter_note, primary_ip, now, primary_is_guess=
                         AVAILABLE if srv else UNAVAILABLE, None if srv else "none configured on this interface"))
     elif adapter is None:
         m.append(unavailable("net.mtu", "Interface MTU (IPv4)", "bytes", SRC_NETTCPIP, S_IFACE,
-                             tm.DISCONNECTED if not primary_ip else tm.UNAVAILABLE, adapter_note or "interface unknown"))
+                             tm.DISCONNECTED if not primary_ip else tm.UNAVAILABLE,
+                             short_reason(adapter_note) or "interface unknown"))
     if addresses["state"] == "ok":
         rows = sorted(addresses["data"], key=lambda a: (0 if a["ip"] == primary_ip else 1, a["family"], a["alias"] or ""))
-        tables["addresses"] = tm.table(["Interface", "Address", "Prefix", "Family", "State", "Used by app"],
-                                       [[a["alias"], a["ip"], a["prefix"], a["family"], a["state"],
-                                         "yes" if a["ip"] == primary_ip else ""] for a in rows[:_MAX_ROWS["addresses"]]])
+        shown = rows[:_MAX_ROWS["addresses"]]
+        tables["addresses"] = tm.table(
+            ["Interface", "Address", "Prefix", "Subnet mask", "Network", "Class", "Type", "Family", "State",
+             "Used by app"],
+            [[a["alias"], a["ip"], a["prefix"], *describe_address(a["ip"], a["prefix"], a["family"]),
+              a["family"], a["state"], "yes" if a["ip"] == primary_ip else ""] for a in shown])
+        notes.append("Subnet mask, network, class and type are worked out from each address and its prefix length; "
+                     "the system does not report them. Address classes belong to the older classful scheme: "
+                     "today networks are described by the prefix length.")
     else:
         notes.append("IP addresses: %s (%s)." % (addresses["state"], _reason_of(addresses)))
     if routes["state"] == "ok":
@@ -410,7 +506,7 @@ def network_layer(raw, adapter, adapter_note, primary_ip, now, primary_is_guess=
     notes.append("A route table shows what the operating system uses. It does not prove that any dynamic "
                  "routing protocol is running; the 'Installed by' column says how each route got there. "
                  "Routing algorithms are shown in a network simulator.")
-    notes.append("IP counters are 32-bit and cover the whole computer. Only IPv4 totals are shown.")
+    notes.append("IP counters are 32-bit and cover the whole computer (all programs).")
     return tm.layer(m, tables, notes, age_s=_age(raw, ("ip", "addresses", "routes"), now))
 
 
@@ -437,7 +533,11 @@ def _adapter_counter_metrics(adapter, rates):
             ("rx_errors", "Receive errors", "packets", None, None, None),
             ("tx_errors", "Transmit errors", "packets", None, None, None),
             ("rx_discards", "Receive discards", "packets", None, None, None),
-            ("tx_discards", "Transmit discards", "packets", None, None, None)):
+            ("tx_discards", "Transmit discards", "packets", None, None, None),
+            ("rx_multicast", "Multicast packets received", "packets", None, None, None),
+            ("rx_broadcast", "Broadcast packets received", "packets", None, None, None),
+            ("tx_multicast", "Multicast packets sent", "packets", None, None, None),
+            ("tx_broadcast", "Broadcast packets sent", "packets", None, None, None)):
         value = c.get(key)
         if value is None:
             out.append(unavailable("dl." + key, label, unit, src, scope, tm.UNSUPPORTED, "the driver does not report it"))
@@ -469,7 +569,8 @@ def datalink_layer(raw, adapter, adapter_note, now, connected=False):
         m.extend(_adapter_counter_metrics(adapter, rates))
     else:
         m.append(unavailable("dl.adapter", "Interface carrying the connection", "", SRC_NETADAPTER, S_IFACE,
-                             tm.UNAVAILABLE if connected else tm.DISCONNECTED, adapter_note or "no connection"))
+                             tm.UNAVAILABLE if connected else tm.DISCONNECTED,
+                             short_reason(adapter_note) or "no connection"))
     if adapters["state"] == "ok":
         rows = []
         for ad in adapters["data"][:_MAX_ROWS["adapters"]]:
@@ -516,7 +617,8 @@ def physical_layer(raw, adapter, adapter_note, now, connected=False):
         m.append(_na("phy.medium", "Medium", "", SRC_NETADAPTER, S_IFACE, adapters))
     elif adapter is None:
         m.append(unavailable("phy.medium", "Medium of the connection's interface", "", SRC_NETADAPTER, S_IFACE,
-                             tm.UNAVAILABLE if connected else tm.DISCONNECTED, adapter_note or "no connection"))
+                             tm.UNAVAILABLE if connected else tm.DISCONNECTED,
+                             short_reason(adapter_note) or "no connection"))
     else:
         m.append(metric("phy.adapter", "Adapter hardware", adapter["description"], "", SRC_NETADAPTER, S_IFACE))
         m.append(metric("phy.medium", "Medium", adapter["medium"], "", SRC_NETADAPTER + " (NdisPhysicalMedium)", S_IFACE))
@@ -553,9 +655,6 @@ def physical_layer(raw, adapter, adapter_note, now, connected=False):
             m.append(metric("phy.phy", "Radio PHY type", w["phy"], "", SRC_WLAN, S_WIRELESS))
             m.append(metric("phy.quality", "Signal quality", quality, "%", SRC_WLAN + " (driver figure)", S_WIRELESS,
                             AVAILABLE if quality is not None else UNAVAILABLE, None if quality is not None else "not reported"))
-            m.append(metric("phy.rssi", "Approximate signal strength", -100 + quality / 2 if quality is not None else None, "dBm",
-                            "derived: -100 + quality/2 (Microsoft's documented scale)", S_WIRELESS,
-                            AVAILABLE if quality is not None else UNAVAILABLE, None if quality is not None else "no quality value"))
             m.append(metric("phy.channel", "Channel number", w.get("channel"), "", SRC_WLAN + " (channel_number)", S_WIRELESS,
                             AVAILABLE if w.get("channel") is not None else UNAVAILABLE,
                             None if w.get("channel") is not None else "driver did not report a channel"))

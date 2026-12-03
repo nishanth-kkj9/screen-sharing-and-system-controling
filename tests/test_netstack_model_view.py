@@ -252,8 +252,7 @@ class Lower(unittest.TestCase):
         self.assertEqual((m["phy.ssid"]["value"], m["phy.phy"]["value"], m["phy.channel"]["value"]),
                          ("Home", "802.11ax (HE)", 36))
         self.assertEqual(m["phy.quality"]["value"], 80)
-        self.assertEqual(m["phy.rssi"]["value"], -60)              # -100 + 80/2, flagged as derived
-        self.assertIn("derived", m["phy.rssi"]["source"])
+        self.assertNotIn("phy.rssi", m)                            # derived figure removed; only driver values remain
         self.assertEqual(m["phy.rx_rate"]["value"], 433.3)
         self.assertEqual(m["phy.rx_rate"]["unit"], "Mbit/s")
         self.assertEqual(m["phy.kind"]["value"], "physical hardware")

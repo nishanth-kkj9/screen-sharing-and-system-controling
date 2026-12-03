@@ -12,6 +12,7 @@ from screenshare import netstack_model
 from screenshare import netstack_view
 from screenshare import recorder as recorder_mod
 from screenshare import system_network
+from screenshare import trends as trends_mod
 
 TICK_SECONDS = 1.0
 
@@ -58,6 +59,7 @@ class StackController:
         self._interest = 0
         self._rates = system_network.RateTracker()
         self.remote = {}                  # peer id -> last remote_entry (kept after disconnect)
+        self.trends = trends_mod.TrendStore()      # history behind the Graphs tab (real values only)
         self.selected = None
         self.local_data = None
         self.recorder = None              # Recorder of the last/current recording (None = never recorded)
@@ -171,8 +173,21 @@ class StackController:
                                  note="Disconnected. Showing the last data received; it is no longer updating.")
                     self.remote[pid] = entry
             self._record()
+            self._sample_trends(now)
             self.view.show_local(self.local_data, netstack_view.freshness_text("local", 0.0))
             self.view.show_remote(list(self.remote.values()))
+            self.view.show_trends(self.trends, now)
+
+    def _sample_trends(self, now):
+        """One graph sample per tick: this computer, and each connected peer whose data is live.
+        Anything else records a gap, never a 0."""
+        self.trends.add("local", None, now, self.local_data["layers"])
+        for pid, entry in self.remote.items():
+            if not entry["connected"]:
+                continue
+            parsed = entry.get("parsed")
+            live = entry["state"] == "live" and parsed and not parsed.get("withheld")
+            self.trends.add("remote", pid, now, parsed["layers"] if live else None)
 
     def _app_rates(self, now):
         """Viewer only: frames/s and KiB/s from the real counters, sampled once per tick.

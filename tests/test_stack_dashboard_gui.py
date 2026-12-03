@@ -86,7 +86,7 @@ class Dashboard(unittest.TestCase):
         self.root.update()
         titles = [dash.tabs.tab(i, "text") for i in range(dash.tabs.index("end"))]
         self.assertEqual([t.strip() for t in titles],
-                         ["Application", "Transport", "Network", "Data Link", "Physical"])
+                         ["Application", "Transport", "Network", "Data Link", "Physical", "Graphs"])
         self.assertFalse(any("Module" in t for t in titles))
         data = w.stack.local_data
         for key in nv.LAYER_ORDER:
@@ -231,7 +231,7 @@ class Dashboard(unittest.TestCase):
         self.root.update()
         self.assertEqual(dash.strip_labels, {})                      # the second, clickable-looking tab row is gone
         shown = texts(dash)
-        self.assertTrue(any("Application data" in t and "Bits" in t for t in shown))   # teaching line kept
+        self.assertTrue(any("Application message" in t and "IP datagram" in t and "Bits" in t for t in shown))   # teaching line kept
         self.assertFalse(any(t in ("Copy this computer", "Copy remote") for t in shown))
         self.assertIn("Copy evidence", shown)                        # one grouped menu button
         self.assertIn("Refresh", shown)
