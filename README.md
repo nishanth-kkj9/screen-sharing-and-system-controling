@@ -53,6 +53,10 @@ network-screen-sharing/
 │   └── requirements-tools.txt  # Scapy only; not a runtime dependency
 ├── README.md
 ├── SETUP_GUIDE.md              # Install, run, firewall, tests, demos, troubleshooting
+├── ARCHITECTURE_FINAL_v5.md    # Spec of record (read-only)
+├── DASHBOARD_ARCHITECTURE.md   # Dashboard design, plan versus built (section 0)
+├── AGENTS.md                   # Working rules for this project
+├── opencode.jsonc              # Tool permissions for the repository
 ├── .gitignore                  # .venv/, __pycache__/, *.pyc, build artifacts, local logs
 ├── tests/                      # 22 test modules, 417 tests: unit, protocol, GUI smoke, regression
 └── docs/
