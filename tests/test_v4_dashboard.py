@@ -550,3 +550,24 @@ class AuditV5(unittest.TestCase):
         snap = self._snap()
         self.assertTrue(any("ssthresh" in n for n in snap["layers"]["transport"]["notes"]))
         self.assertNotIn("tcp.ssthresh", self._ids(snap, "transport"))
+
+
+class UdpServiceByPort(unittest.TestCase):
+    def test_known_ports_are_named_and_unknown_are_not_guessed(self):
+        self.assertEqual(nm.service_for_port("0.0.0.0:53"), "DNS")
+        self.assertEqual(nm.service_for_port("[::]:5353"), "mDNS")
+        self.assertEqual(nm.service_for_port("fe80::1:123"), "NTP (time)")
+        self.assertIsNone(nm.service_for_port("0.0.0.0:49152"))
+        self.assertIsNone(nm.service_for_port("no port"))
+        self.assertIsNone(nm.service_for_port("1.2.3.4:abc"))
+        self.assertIsNone(nm.service_for_port(None))
+
+    def test_udp_table_has_the_column_with_real_rows_only(self):
+        raw = raw_with_ip()
+        raw["sections"]["udp"] = sn.section("ok", [
+            {"local": "0.0.0.0:5353", "process": "svchost"}, {"local": "0.0.0.0:50001", "process": "app"}], now=100.0)
+        snap = nm.build_snapshot("host", raw, HOST_APP, 102.0, "192.168.1.5", "192.168.1.9")
+        tab = snap["layers"]["transport"]["tables"]["udp_endpoints"]
+        self.assertEqual(tab["columns"], ["Local endpoint", "Process", "Service (by port number)"])
+        self.assertEqual(tab["rows"], [["0.0.0.0:5353", "svchost", "mDNS"], ["0.0.0.0:50001", "app", None]])
+        self.assertTrue(any("IANA" in n for n in snap["layers"]["transport"]["notes"]))

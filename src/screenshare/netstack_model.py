@@ -27,6 +27,24 @@ _SKIP_ROUTE_PREFIXES = ("ff00::/8", "224.0.0.0/4", "255.255.255.255/32")
 _MAX_ROWS = {"addresses": 24, "routes": 30, "neighbors": 20, "adapters": 16, "udp": 15, "tcp": 16}
 
 
+# Standard UDP port numbers (IANA Service Name and Transport Protocol Port Number Registry).
+# A name is only a hint from the port number: a program may use any port.
+UDP_SERVICE_BY_PORT = {
+    53: "DNS", 67: "DHCP server", 68: "DHCP client", 123: "NTP (time)", 137: "NetBIOS name service",
+    138: "NetBIOS datagram service", 161: "SNMP", 500: "IKE (IPsec)", 546: "DHCPv6 client",
+    547: "DHCPv6 server", 1900: "SSDP (UPnP discovery)", 5353: "mDNS", 5355: "LLMNR"}
+
+
+def service_for_port(endpoint):
+    """'address:port' -> standard service name for that port, or None when the port is not in the list
+    (or the text has no valid port). Never guesses."""
+    try:
+        port = int(str(endpoint).rsplit(":", 1)[1])
+    except (IndexError, ValueError):
+        return None
+    return UDP_SERVICE_BY_PORT.get(port)
+
+
 def _pending_section():
     return {"state": PENDING, "reason": "first collection has not finished yet", "t": None, "data": None}
 
@@ -306,8 +324,11 @@ def transport_layer(role, app, raw, now):
     udp_os = _sec(raw, "udp")
     if udp_os["state"] == "ok":
         rows = udp_os["data"]
-        tables["udp_endpoints"] = tm.table(["Local endpoint", "Process"],
-                                           [[r["local"], r["process"]] for r in rows[:_MAX_ROWS["udp"]]])
+        tables["udp_endpoints"] = tm.table(["Local endpoint", "Process", "Service (by port number)"],
+                                           [[r["local"], r["process"], service_for_port(r["local"])]
+                                            for r in rows[:_MAX_ROWS["udp"]]])
+        notes.append("The service name is a hint taken from the standard port number (IANA list); a program "
+                     "can use any port, and an empty cell means the port is not in the short list used here.")
         if len(rows) > _MAX_ROWS["udp"]:
             notes.append("UDP endpoints: showing %d of %d." % (_MAX_ROWS["udp"], len(rows)))
     notes.append("Host-wide TCP/UDP counters cover every program on this computer, not only this application. "

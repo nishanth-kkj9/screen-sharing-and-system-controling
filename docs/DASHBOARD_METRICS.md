@@ -13,6 +13,7 @@ Meaning of the columns:
 
 | Metric (id) | Shown on | Unit | Source | Scope | Meaning |
 |---|---|---|---|---|---|
+| Role in the client-server model (`app.role`) | Host/Viewer | - | Host / Viewer application | application | server (Host) or client (Viewer): the Host listens and serves frames, each Viewer opens the connection. |
 | Undecodable frames (`app.bad_frames`) | Viewer | frames | Viewer reader | session | JPEG frames the Viewer could not decode and dropped. |
 | JPEG data sent (`app.bytes`) | Host/Viewer | bytes | Host sessions (header + payload) | session | Bytes of those JPEG messages including the 5-byte header. |
 | Connected for (`app.connected`) | Viewer | s | Viewer clock | session | Time since the connection was established. |
@@ -68,12 +69,18 @@ Meaning of the columns:
 | TCP passive opens (`tcpw.passive_opens`) | Host/Viewer | count | IP Helper API GetTcpStatisticsEx | host_wide | Connections this computer accepted. |
 | Segments retransmitted (`tcpw.retrans_segs`) | Host/Viewer | segments | IP Helper API GetTcpStatisticsEx | host_wide | TCP segments retransmitted, all programs. |
 | Segments retransmitted per second (`tcpw.retrans_segs_rate`) | Host/Viewer | segments/s | IP Helper API GetTcpStatisticsEx, two samples | host_wide | Per-second rate computed from two samples of: TCP segments retransmitted, all programs. |
+| udp_endpoints (`table:udp_endpoints`) | Host/Viewer | table: Local endpoint, Process, Service (by port number) | Get-NetUDPEndpoint | - | The service name is a hint from the standard port number (IANA list); empty when the port is not in the short list. |
 | UDP datagrams received (`udpw.in_datagrams`) | Host/Viewer | datagrams | IP Helper API GetUdpStatisticsEx | host_wide | UDP datagrams delivered to programs on this computer. |
 | UDP datagrams received per second (`udpw.in_datagrams_rate`) | Host/Viewer | datagrams/s | IP Helper API GetUdpStatisticsEx, two samples | host_wide | Per-second rate computed from two samples of: UDP datagrams delivered to programs on this computer. |
 | UDP receive errors (`udpw.in_errors`) | Host/Viewer | datagrams | IP Helper API GetUdpStatisticsEx | host_wide | UDP datagrams received with errors. |
 | UDP datagrams to a closed port (`udpw.no_ports`) | Host/Viewer | datagrams | IP Helper API GetUdpStatisticsEx | host_wide | UDP datagrams received for a port nobody listens on. |
 | UDP datagrams sent (`udpw.out_datagrams`) | Host/Viewer | datagrams | IP Helper API GetUdpStatisticsEx | host_wide | UDP datagrams sent by programs on this computer. |
 | UDP datagrams sent per second (`udpw.out_datagrams_rate`) | Host/Viewer | datagrams/s | IP Helper API GetUdpStatisticsEx, two samples | host_wide | Per-second rate computed from two samples of: UDP datagrams sent by programs on this computer. |
+
+### Not shown on purpose
+
+* TCP slow-start threshold (ssthresh): Windows does not report it through `TCP_INFO_v0`, the interface this program reads. The Transport tab says so in a note.
+* Frame check sequence / CRC, framing, sliding window, routing algorithms: not observable from software (they are lab programs).
 
 ### Network layer
 
@@ -98,7 +105,11 @@ Meaning of the columns:
 | Default gateway (IPv4) (`net.gateway`) | Host/Viewer | address | NetTCPIP cmdlets Get-NetRoute | host_wide | Next hop of the best default route (0.0.0.0/0): where non-local traffic is sent. |
 | Connection's local IP (`net.local_ip`) | Host/Viewer | address | connection socket | per_connection | Local IP address of the application's TCP connection. |
 | Interface MTU (IPv4) (`net.mtu`) | Host/Viewer | bytes | NetTCPIP cmdlets | interface | Largest IP packet the interface sends without fragmentation. |
-| addresses (`table:addresses`) | Host/Viewer | table: Interface, Address, Prefix, Family, State, Used by app | - | - |  |
+| Default time to live (IPv4) (`ip4.default_ttl`) | Host/Viewer | hops | IP Helper API GetIpStatisticsEx | host_wide | TTL this computer puts in IPv4 datagrams it creates; every router subtracts 1. |
+| IPv4 forwarding (`ip4.forwarding`) | Host/Viewer | - | IP Helper API GetIpStatisticsEx | host_wide | enabled or disabled: whether this computer forwards IPv4 datagrams (acts as a router). Any other value is omitted, not guessed. |
+| IPv6 counters (`ip6.*`) | Host/Viewer | datagrams | IP Helper API GetIpStatisticsEx (IPv6 family) | host_wide | Received, sent, delivered, forwarded, header/address errors, discards, no-route, fragmented, reassembled, plus their per-second rates. Shown only when the computer reports IPv6 statistics; otherwise a note says so. |
+| Default hop limit / forwarding (IPv6) (`ip6.default_ttl, ip6.forwarding`) | Host/Viewer | hops | IP Helper API GetIpStatisticsEx | host_wide | The IPv6 equivalents of the two rows above. |
+| addresses (`table:addresses`) | Host/Viewer | table: Interface, Address, Prefix, Subnet mask, Network, Class, Type, Family, State, Used by app | - | - | Subnet mask, network, class (IPv4 A-E) and type (loopback, private, link-local, multicast, public ...) are computed from the real address and prefix length with the standard rules; a value that cannot be computed is left empty. |
 | neighbors (`table:neighbors`) | Host/Viewer | table: IP address, Link-layer address, State, If | - | - |  |
 | routes (`table:routes`) | Host/Viewer | table: Destination, Next hop, If, Metric, Installed by, Family | - | - |  |
 
@@ -107,9 +118,12 @@ Meaning of the columns:
 | Metric (id) | Shown on | Unit | Source | Scope | Meaning |
 |---|---|---|---|---|---|
 | Interface carrying the connection (`dl.adapter`) | Host/Viewer | - | Get-NetAdapter / Get-NetAdapterStatistics | interface | Network interface that carries the connection. |
+| Multicast / broadcast packets received and sent (`dl.rx_multicast, dl.rx_broadcast, dl.tx_multicast, dl.tx_broadcast`) | Host/Viewer | packets | Get-NetAdapterStatistics | interface | Frames addressed to a group of stations (multicast) or to every station (broadcast). A driver that does not report a value shows it as not reported, never 0. The Linux development build reports multicast received only. |
 | adapters (`table:adapters`) | Host/Viewer | table: Interface, Medium, State, MAC, Bytes in, Bytes out, In errors, In discards, Out errors, Out discards, In bytes/s, Out bytes/s | - | - |  |
 
 ### Physical layer
+
+Signal strength in dBm is **not** shown: the driver gives a quality percentage (`phy.quality`) and any dBm figure would be an estimate, not a measurement.
 
 | Metric (id) | Shown on | Unit | Source | Scope | Meaning |
 |---|---|---|---|---|---|
@@ -138,7 +152,6 @@ Scope for all of them is `interface` (every program using that adapter) unless n
 | `phy.duplex` | Duplex | - | Get-NetAdapter |
 | `phy.ssid`, `phy.wlan_state`, `phy.phy` | Wi-Fi network, state, radio PHY type | - | Native Wi-Fi API (`wireless_link` scope) |
 | `phy.quality` | Signal quality (driver figure) | % | Native Wi-Fi API |
-| `phy.rssi` | Approximate signal strength, **derived** as -100 + quality/2 | dBm | derived from `phy.quality` |
 | `phy.channel` | Channel number | - | Native Wi-Fi API |
 | Wi-Fi rx / tx rate | Rates of the current association | Mbit/s | Native Wi-Fi API (Kbps / 1000) |
 

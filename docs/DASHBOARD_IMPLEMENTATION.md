@@ -8,7 +8,7 @@ Branch `feat/transport-dashboard`, base commit `e7c7f62`. Evidence tags: **[V]**
 
 * Header: connection dot, computer name, platform, interface in use, collector state, Refresh, Copy this computer, Copy remote, and the checkbox **Share my machine details with the other side**.
 * Show: Side by side / This computer / Remote computer.
-* Five tabs: Application, Transport, Network, Data Link, Physical. A strip above them shows how each layer wraps the one above.
+* Five layer tabs: Application, Transport, Network, Data Link, Physical, and a sixth **Graphs** tab (`trends.py` keeps the last 10 minutes of values the dashboard already shows; the graphs show 2 minutes; solid line = this computer, dashed = remote; a missing value is a gap, never 0). A strip above them shows how each layer wraps the one above.
 * **This computer** = measured here, live. **Remote computer** = measured on the other side and received over the existing connection, with a label: Live (updated N s ago), Stale, Disconnected (last data kept), Withheld, Waiting, or Not supported (older peer).
 * Cards show value, unit and, when a value is missing, the reason. Hover for source, scope and meaning. Tables show addresses, routes, neighbours, adapters, Viewers.
 * Closing the dashboard stops asking the other side for data (`TELEMETRY_SUBSCRIBE 0`). The collector stops with it **unless the other side is still subscribed**; it then keeps running only to answer that subscription.

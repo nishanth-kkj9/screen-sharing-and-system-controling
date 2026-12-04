@@ -274,11 +274,11 @@ confusing results. Stop the Host first and the full 127 pass.
 Expected result:
 
 ```text
-Ran 127 tests in ...
-OK
+Ran 417 tests in ...
+OK (a few GUI tests are skipped where no display is available)
 ```
 
-The 127 tests are: 18 section-24 reference tests (framing, slot, outbox, keys,
+The suite grew stage by stage; the first 127 tests are: 18 section-24 reference tests (framing, slot, outbox, keys,
 geometry), 12 protocol-contract tests (required fields, directions, reason
 lists), 34 permission/input/statistics tests including a full loopback flow
 (two viewers, grant, revoke, held-key release, viewer limit, wrong codes,
@@ -287,7 +287,7 @@ tests for the audit defects (`tests/test_audit_fixes.py`, DEF-1..DEF-6), 2
 stat-rate tests (`tests/test_stats_rates.py`, negative Host rates), 2
 denial/close-order tests, 7 GUI smoke tests, 4 demo-guide tests, 8 PING/PONG
 tests, 13 Settings tests and 11 kernel-TCP-statistics / transport-view tests.
-No real mouse is moved and no display is required.
+The dashboard stages add the remaining tests (`test_netstack_model_view.py`, `test_stack_dashboard_gui.py`, `test_telemetry*.py`, `test_system_network.py`, `test_recorder.py`, `test_preflight.py`, `test_v4_dashboard.py`). No real mouse is moved and no display is required for the non-GUI tests.
 
 ---
 

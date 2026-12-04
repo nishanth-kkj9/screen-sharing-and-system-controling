@@ -90,8 +90,9 @@ The application is started with `screenshare host` on the sharing laptop and
 
 ## Transport dashboard, settings and tools
 
-Both the Host and the Viewer window have a **Menu > Network Stack Dashboard**: five tabs
-(Application, Transport, Network, Data Link, Physical) showing real readings of *this* computer
+Both the Host and the Viewer window have a **Menu > Network Stack Dashboard**: six tabs, five layer tabs
+(Application, Transport, Network, Data Link, Physical) plus a Graphs tab (congestion window, round-trip time,
+data rate and retransmissions over the last two minutes) showing real readings of *this* computer
 and, over the existing connection, of the *other* computer. The Host's Transport tab keeps the
 per-Viewer App RTT, kernel TCP RTT, retransmissions, duplicate ACKs, congestion and send windows,
 skipped frames and the table matching each TCP feature to its live evidence. See

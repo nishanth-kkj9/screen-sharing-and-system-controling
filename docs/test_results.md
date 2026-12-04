@@ -1,6 +1,6 @@
 # Test Results — recorded honestly (section 0, rule 11)
 
-Current suite: 127 tests (sections 1, 6 and 9 describe earlier builds).
+Current suite: 417 tests (sections 1, 6 and 9 describe earlier builds; the 127-test breakdown is in SETUP_GUIDE.md). Last full run: 417 OK on Python 3.12 and 3.10 in a Linux sandbox (the Windows laptop ran 415 OK, 4 skipped, before the last two tests were added).
 
 Nothing below was invented. Every line states what was actually run, where, and
 what happened. Items marked **[U]** have **not** been run on the real Windows
