@@ -8,5 +8,8 @@ dist/
 # Wireshark captures are hundreds of MB and are never committed
 *.pcap
 *.pcapng
+# Local test output written next to the project
+*.log
+*.err
 .vscode/
 graphify-out/
