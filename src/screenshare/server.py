@@ -437,8 +437,15 @@ class HostServer:
         while not stop_event.is_set():
             try:
                 sock, addr = listener.accept()
-            except OSError:
-                break
+            except OSError as exc:
+                if stop_event.is_set():
+                    break
+                # A transient accept error (the peer reset before accept on Windows,
+                # a momentary fd shortage) must not end sharing for the whole session.
+                logger.warning("accept failed: %s", exc)
+                self._emit("log", "Connection attempt failed at accept: %s" % exc)
+                time.sleep(0.05)
+                continue
             try:
                 sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # C10
             except OSError:

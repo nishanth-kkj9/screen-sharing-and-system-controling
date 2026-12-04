@@ -315,5 +315,36 @@ class Def7_ReconnectDuringTeardown(unittest.TestCase):
             old.close()
 
 
+class Def8_AcceptErrorKeepsSharing(unittest.TestCase):
+    """Regression: one transient accept() error (a peer reset before accept on Windows,
+    a momentary fd shortage) used to break the accept loop for good while the Host still
+    reported "listening". The loop must log it and keep accepting."""
+
+    class _Listener:
+        def __init__(self, stop):
+            self.stop, self.calls = stop, 0
+
+        def accept(self):
+            self.calls += 1
+            if self.calls == 1:
+                raise OSError(10054, "connection reset by peer")
+            self.stop.set()                       # the user stops sharing while we wait
+            raise OSError(10038, "not a socket")
+
+    def test_transient_error_is_logged_and_loop_continues(self):
+        events = queue.Queue()
+        srv = HostServer(events)
+        stop = threading.Event()
+        listener = self._Listener(stop)
+        srv._accept_loop(listener, stop)          # must return, not hang
+        self.assertEqual(listener.calls, 2)       # it did ask again after the first error
+        texts = []
+        while not events.empty():
+            kind, data = events.get_nowait()
+            if kind == "log":
+                texts.append(str(data))
+        self.assertTrue(any("accept" in t.lower() for t in texts), texts)
+
+
 if __name__ == "__main__":
     unittest.main()
