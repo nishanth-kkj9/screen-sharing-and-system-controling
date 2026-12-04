@@ -22,9 +22,11 @@ server, no accounts.
 - The project folder copied to every laptop (clone the repository or copy the
   directory including `pyproject.toml` and `src/`).
 
-The application targets **Windows 10 / 11 only**. The Host injects input with
-PyAutoGUI, and the dashboard reads Windows sources (IP Helper API, NetTCPIP
-cmdlets, Netsh). Linux and macOS are explicitly not supported.
+The application runs on **Windows 10 / 11** (the primary demo platform) and on
+**Linux**; macOS is not supported. The Host, Viewer and dashboard are the same
+code on both systems. Windows supplies the full dashboard metric set; on Linux,
+a value the OS does not expose is shown as *Not supported* with the reason,
+never as 0.
 
 ---
 
