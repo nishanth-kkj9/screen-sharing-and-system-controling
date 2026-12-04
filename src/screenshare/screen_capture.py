@@ -15,6 +15,11 @@ class CaptureError(Exception):
     pass
 
 
+# Largest frame the settings allow a Host to send (settings.RANGES max_width x max_height);
+# a test keeps this equal, so a Viewer never rejects a frame the project itself can produce.
+MAX_FRAME_PIXELS = 1920 * 1080
+
+
 def create_capture():
     """Create one reusable MSS context (section 8.2: never per frame)."""
     from mss import MSS            # requires mss >= 10.2 (section 0.3 C3)
@@ -49,7 +54,15 @@ def capture_frame_jpeg(sct):
 def decode_jpeg_image(data):
     """Viewer side: decode JPEG bytes into a Pillow RGB image, or raise CaptureError."""
     try:
-        return Image.open(io.BytesIO(data)).convert("RGB")
+        img = Image.open(io.BytesIO(data))
+        # Trust boundary: the compressed size is capped, the decoded size is not. A tiny
+        # JPEG can declare 10000x10000 and make Pillow allocate hundreds of MB.
+        if img.width * img.height > MAX_FRAME_PIXELS:
+            raise CaptureError("frame %dx%d is larger than any allowed screen frame"
+                               % (img.width, img.height))
+        return img.convert("RGB")
+    except CaptureError:
+        raise
     except Exception as exc:
         raise CaptureError("cannot decode JPEG frame") from exc
 
