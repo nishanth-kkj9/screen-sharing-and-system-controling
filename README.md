@@ -9,6 +9,7 @@ single-controller remote mouse and keyboard control.
 - **Framing:** 5-byte header (`struct.Struct("!BI")`) — type (1 byte) + payload length (4 bytes, big-endian)
 - **Message types:** `1` = UTF-8 JSON, `2` = JPEG
 - **Stack:** Python 3 standard library + `mss`, `Pillow`, `PyAutoGUI`
+- **Platform:** **Windows 10 / 11 only** — Linux and macOS are not supported
 
 ## Project structure
 

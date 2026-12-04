@@ -22,9 +22,9 @@ server, no accounts.
 - The project folder copied to every laptop (clone the repository or copy the
   directory including `pyproject.toml` and `src/`).
 
-The application is Windows-oriented: the Host injects input with PyAutoGUI, so
-remote control is meant to run on Windows. Viewing itself only needs Python,
-Tkinter, `mss` and Pillow.
+The application targets **Windows 10 / 11 only**. The Host injects input with
+PyAutoGUI, and the dashboard reads Windows sources (IP Helper API, NetTCPIP
+cmdlets, Netsh). Linux and macOS are explicitly not supported.
 
 ---
 
