@@ -15,40 +15,56 @@ single-controller remote mouse and keyboard control.
 
 ```text
 network-screen-sharing/
-├── pyproject.toml          # Package metadata, dependency bounds, console script
+├── pyproject.toml              # Package metadata, dependency bounds, console script
 ├── src/
 │   └── screenshare/
 │       ├── __init__.py
-│       ├── __main__.py     # `python -m screenshare`
-│       ├── app.py          # Entry point; DPI awareness is set FIRST (section 13.4)
-│       ├── config.py       # Port, limits, frame rate, image size, session-code constants
-│       ├── protocol.py     # 5-byte header, exact reads, JSON validation (section 24 code)
-│       ├── server.py       # Host listener, Viewer sessions, permission coordination, lifecycle
-│       ├── client.py       # Viewer connection, reader and serialized writer
-│       ├── screen_capture.py # MSS capture, Pillow JPEG encode/decode, frame pacing
-│       ├── latest_slot.py  # One-item latest-value slot (section 24 code)
-│       ├── outbox.py       # Per-connection control queue + latest frame (section 24 code)
-│       ├── permissions.py  # PermissionManager: pending/active controller state (section 6.3)
-│       ├── keymap.py       # Tkinter keysym -> PyAutoGUI wire names (section 24 code)
-│       ├── geometry.py     # Coordinate and fail-safe helpers (section 24 code)
-│       ├── remote_input.py # Input validation and allowlisted PyAutoGUI execution
-│       └── gui.py          # Tkinter Host and Viewer interfaces
+│       ├── __main__.py         # `python -m screenshare`
+│       ├── app.py              # Entry point; DPI awareness is set FIRST (section 13.4)
+│       ├── config.py           # Port, limits, frame rate, image size, session-code constants
+│       ├── settings.py         # Saved port/FPS/quality/limits, atomic write
+│       ├── preflight.py        # Start-up package and tool check (asks before pip)
+│       ├── protocol.py         # 5-byte header, exact reads, JSON validation (section 24 code)
+│       ├── server.py           # Host listener, Viewer sessions, permission coordination, lifecycle
+│       ├── client.py           # Viewer connection, reader and serialized writer
+│       ├── screen_capture.py   # MSS capture, Pillow JPEG encode/decode, frame pacing
+│       ├── latest_slot.py      # One-item latest-value slot (section 24 code)
+│       ├── outbox.py           # Per-connection control queue + latest frame (section 24 code)
+│       ├── permissions.py      # PermissionManager: pending/active controller state (section 6.3)
+│       ├── remote_input.py     # Input validation and allowlisted PyAutoGUI execution
+│       ├── keymap.py           # Tkinter keysym -> PyAutoGUI wire names (section 24 code)
+│       ├── geometry.py         # Coordinate and fail-safe helpers (section 24 code)
+│       ├── gui.py              # Tkinter Host, Viewer and chooser windows
+│       ├── demo_guide.py       # Six-step demonstration text and Wireshark filters
+│       ├── telemetry.py        # Versioned TELEMETRY message format and sanitising
+│       ├── netstack_model.py   # Turns raw OS readings into the five-layer metric model
+│       ├── netstack_view.py    # Per-layer card/table layout, zones, N/A wording
+│       ├── stack_controller.py # Dashboard polling, history, driver for the window
+│       ├── stack_dashboard.py  # Tkinter Network Stack Dashboard (six tabs)
+│       ├── transport_view.py   # Shared table cells and duration/byte formatting
+│       ├── system_network.py   # Windows IP Helper / NetTCPIP / Netsh readers, Linux fallback
+│       ├── tcpstats.py         # Per-connection kernel TCP statistics
+│       ├── trends.py           # Ring buffer for the Graphs tab (values already shown)
+│       └── recorder.py         # CSV/JSON recording of dashboard values
 ├── demo/
-│   └── transport_demos.py # Separate Module-4 demos (TCP 6000, standard library only)
+│   └── transport_demos.py      # Separate Module-4 demos (TCP 6000, standard library only)
+├── tools/
+│   ├── pcap_report.py          # Reads a capture with Scapy and prints a summary
+│   └── requirements-tools.txt  # Scapy only; not a runtime dependency
 ├── README.md
-├── SETUP_GUIDE.md         # Install, run, firewall, tests, demos, troubleshooting
-├── .gitignore             # .venv/, __pycache__/, *.pyc, build artifacts
-├── tests/
-│   ├── __init__.py
-│   ├── test_all.py        # Section-24 reference tests (framing, slot, outbox, keys, geometry)
-│   ├── test_protocol.py   # JSON contract: fields, directions, reason lists (sections 5.5-5.8)
-│   ├── test_permissions.py# Single-controller rules + loopback integration flow
-│   ├── test_audit_fixes.py   # regression tests for the audit defects (DEF-1..DEF-6)
-│   └── test_stats_rates.py   # Host stat rates are never negative after a disconnect
+├── SETUP_GUIDE.md              # Install, run, firewall, tests, demos, troubleshooting
+├── .gitignore                  # .venv/, __pycache__/, *.pyc, build artifacts, local logs
+├── tests/                      # 22 test modules, 417 tests: unit, protocol, GUI smoke, regression
 └── docs/
-    ├── wireshark_demo.md  # Capture procedure, filters, demonstration sequence
-    ├── test_results.md    # What has actually been tested, and what has not
-    └── superpowers/       # Design note and task plan for the src/ layout move
+    ├── test_results.md             # What has actually been tested, and what has not
+    ├── DEMO_TRANSPORT.md           # Module-4 demo script and expected output
+    ├── wireshark_demo.md           # Capture procedure, filters, demonstration sequence
+    ├── EXTENSIONS.md               # Approved additions beyond the base spec
+    ├── DASHBOARD_IMPLEMENTATION.md # Dashboard code map and message flow
+    ├── DASHBOARD_METRICS.md        # Every metric: source, scope, status
+    ├── DASHBOARD_RESEARCH.md       # Why each metric is measured the way it is
+    ├── SYLLABUS_COVERAGE.md        # BCS502 syllabus point -> where it is shown
+    └── superpowers/                # Design note and task plan for the src/ layout move
 ```
 
 `.venv/` (the local virtual environment) is created by the setup step and is
