@@ -276,7 +276,7 @@ confusing results. Stop the Host first and the full 127 pass.
 Expected result:
 
 ```text
-Ran 417 tests in ...
+Ran 421 tests in ...
 OK (a few GUI tests are skipped where no display is available)
 ```
 

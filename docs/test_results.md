@@ -1,6 +1,6 @@
 # Test Results — recorded honestly (section 0, rule 11)
 
-Current suite: 417 tests (sections 1, 6 and 9 describe earlier builds; the 127-test breakdown is in SETUP_GUIDE.md). Last full run: **417 tests, OK, 4 skipped** on Windows 11 / Python 3.15.2 with the project `.venv` (2026-12-04, 191.9 s).
+Current suite: 421 tests (sections 1, 6 and 9 describe earlier builds; the 127-test breakdown is in SETUP_GUIDE.md). Last full run: **421 tests, OK, 4 skipped** on Windows 11 / Python 3.15.2 with the project `.venv` (2026-12-04, 136.5 s).
 
 Nothing below was invented. Every line states what was actually run, where, and
 what happened. Items marked **[U]** have **not** been run on the real Windows
