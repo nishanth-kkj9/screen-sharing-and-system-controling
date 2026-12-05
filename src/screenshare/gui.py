@@ -1,6 +1,7 @@
 # file: gui.py
 """Tkinter Host and Viewer interfaces (section 10). All widget updates happen on
 the GUI thread; workers communicate only through queues drained by root.after()."""
+import logging
 import queue
 import threading
 import time
@@ -18,6 +19,8 @@ from screenshare import transport_view
 from screenshare.geometry import widget_to_norm
 from screenshare.keymap import tk_keysym_to_wire
 from PIL import ImageTk
+
+logger = logging.getLogger("screenshare.gui")
 
 POLL_MS = 50          # GUI queue polling interval (section 7.1)
 GUI_POLL_MS = 40      # decoded-frame polling (slightly faster than the event queue)
@@ -325,15 +328,21 @@ class HostWindow:
         if self._after_id is not None:          # a manual call must not start a second chain
             self.root.after_cancel(self._after_id)
         try:
-            while True:
-                kind, data = self.events.get_nowait()
-                handler = getattr(self, "_on_" + kind, None)
-                if handler:
-                    handler(data)
-        except queue.Empty:
-            pass
-        self.stack.tick()                       # once a second at most; never blocks
-        self._after_id = self.root.after(POLL_MS, self._poll)
+            try:
+                while True:
+                    kind, data = self.events.get_nowait()
+                    handler = getattr(self, "_on_" + kind, None)
+                    if handler:
+                        try:
+                            handler(data)
+                        except Exception:       # one bad event must not stop the others or the loop
+                            logger.exception("handler for the %r event failed", kind)
+            except queue.Empty:
+                pass
+            self.stack.tick()                   # once a second at most; never blocks; never raises
+        finally:
+            if self._alive:                     # the loop must always re-arm itself
+                self._after_id = self.root.after(POLL_MS, self._poll)
 
     def _set_buttons(self):
         listening = self.server.state == "listening"
@@ -1081,15 +1090,21 @@ class ViewerWindow:
         if self._after_id is not None:          # a manual call must not start a second chain
             self.root.after_cancel(self._after_id)
         try:
-            while True:
-                kind, data = self.events.get_nowait()
-                handler = getattr(self, "_on_" + kind, None)
-                if handler:
-                    handler(data)
-        except queue.Empty:
-            pass
-        self.stack.tick()                       # once a second at most; never blocks
-        self._after_id = self.root.after(POLL_MS, self._poll)
+            try:
+                while True:
+                    kind, data = self.events.get_nowait()
+                    handler = getattr(self, "_on_" + kind, None)
+                    if handler:
+                        try:
+                            handler(data)
+                        except Exception:       # one bad event must not stop the others or the loop
+                            logger.exception("handler for the %r event failed", kind)
+            except queue.Empty:
+                pass
+            self.stack.tick()                   # once a second at most; never blocks; never raises
+        finally:
+            if self._alive:                     # the loop must always re-arm itself
+                self._after_id = self.root.after(POLL_MS, self._poll)
 
     def _poll_frames(self):
         if not self._alive:

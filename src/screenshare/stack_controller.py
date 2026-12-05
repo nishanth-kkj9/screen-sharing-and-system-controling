@@ -5,6 +5,7 @@ its existing 50 ms poll; tick() does real work at most once a second and never b
 it only reads the collector's latest results, builds snapshots (pure Python) and queues
 best-effort messages. `endpoint` is a HostServer or a ViewerClient; both provide
 telemetry_set_interest(), telemetry_peers(), telemetry_push() and telemetry_share."""
+import logging
 import time
 
 from screenshare import config
@@ -13,6 +14,8 @@ from screenshare import netstack_view
 from screenshare import recorder as recorder_mod
 from screenshare import system_network
 from screenshare import trends as trends_mod
+
+logger = logging.getLogger("screenshare.dashboard")
 
 TICK_SECONDS = 1.0
 
@@ -131,6 +134,23 @@ class StackController:
 
     # ---- periodic work
     def tick(self, now=None, force=False):
+        """Never raises: the dashboard is an optional add-on and an error in it (an odd value
+        from the operating system, a widget that is gone) must not stop the window's polling
+        loop, which also carries the sharing events. The first error of a kind is logged with
+        its traceback; the same error repeating every second is not logged again."""
+        try:
+            self._tick(now, force)
+        except Exception as exc:
+            key = (type(exc).__name__, str(exc)[:200])
+            if key != getattr(self, "_last_tick_error", None):
+                self._last_tick_error = key
+                logger.exception("dashboard update failed; it is retried on the next tick")
+            else:
+                logger.debug("dashboard update failed again: %r", exc)
+        else:
+            self._last_tick_error = None
+
+    def _tick(self, now=None, force=False):
         now = self._clock() if now is None else now
         if not force and self._last_tick is not None and now - self._last_tick < TICK_SECONDS:
             return
