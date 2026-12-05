@@ -234,3 +234,63 @@ class SetupFailureKeepsAcceptingViewers(HostCase):
         finally:
             threading.Thread.start = real_start
         self.assertEqual(self.thread_errors, [])
+
+
+class BigFrames:
+    """1 MB frames: large enough to fill the loopback socket buffers of a peer that stops reading."""
+    blob = b"\xff\xd8" + b"\x00" * (1024 * 1024)
+
+    def __call__(self):
+        return self.blob, (64, 48)
+
+    def close(self):
+        pass
+
+
+class StalledViewerIsReaped(HostCase):
+    """F3: a Viewer that stops reading (closed lid, dead Wi-Fi) while its TCP connection stays
+    open wedged its writer in sendall for ever: no error, no log, a slot held for good."""
+
+    def setUp(self):
+        self._old_stall = getattr(config, "SEND_STALL_TIMEOUT", None)
+        config.SEND_STALL_TIMEOUT = 1.5
+        super().setUp()
+        self.srv.stop_sharing()
+        self.srv._frame_factory = BigFrames
+        self.assertIsNone(self.srv.start_sharing())
+
+    def tearDown(self):
+        super().tearDown()
+        if self._old_stall is None:
+            del config.SEND_STALL_TIMEOUT
+        else:
+            config.SEND_STALL_TIMEOUT = self._old_stall
+
+    def test_a_viewer_that_stops_reading_is_disconnected_and_the_slot_freed(self):
+        s = self.join("Frozen")
+        self.assertIsNotNone(self.next_json(s, "JOIN_ACCEPT"))
+        # ... and now it never reads again.
+        self.assertTrue(wait_for(lambda: len(self.srv._sessions) == 0, timeout=15.0),
+                        "wedged Viewer still holds its slot")
+        self.assertEqual(self.thread_errors, [])
+        logs = []
+        while not self.events.empty():
+            kind, data = self.events.get_nowait()
+            if kind == "log":
+                logs.append(data)
+        self.assertEqual(sum("stopped reading" in line for line in logs), 1)   # logged once, not per frame
+        again = self.join("Again")                       # the freed slot is usable
+        self.assertIsNotNone(self.next_json(again, "JOIN_ACCEPT"))
+
+    def test_a_slow_but_reading_viewer_is_not_disconnected(self):
+        s = self.join("Slow")
+        self.assertIsNotNone(self.next_json(s, "JOIN_ACCEPT"))
+        s.settimeout(1.0)
+        stop = time.monotonic() + 6.0
+        while time.monotonic() < stop:                   # about 1.3 MB/s: slow, but moving
+            try:
+                s.recv(65536)
+            except socket.timeout:
+                pass
+            time.sleep(0.05)
+        self.assertEqual(len(self.srv._sessions), 1)

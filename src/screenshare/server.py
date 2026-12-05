@@ -48,6 +48,8 @@ class ViewerSession:
         self.connected_at = time.monotonic()
         self.frames_sent = 0
         self.bytes_sent = 0
+        self.send_started = None           # monotonic time a sendall began; None when idle
+        self.reaping = False               # a stalled-send close is already under way
         self._close_lock = threading.Lock()
         self._closed = False
         self._cleaned = False
@@ -84,6 +86,13 @@ class ViewerSession:
         control queue is full or closed; the caller must then close the session
         (section 7.4: never drop a permission or input transition silently)."""
         return self.outbox.put_control(protocol.encode_json_message(message_dict))
+
+    def send_stalled(self, now, limit):
+        """True when ONE sendall has been blocked for more than `limit` seconds, i.e. the
+        peer stopped reading (a closed lid, a dead Wi-Fi link) while the TCP connection is
+        still open. A slow but moving Viewer never trips this: each sendall returns."""
+        started = self.send_started
+        return started is not None and now - started > limit
 
     def make_ping(self, now):
         """The next PING message when one is due, else None."""
@@ -539,10 +548,14 @@ class HostServer:
                     return
                 kind, data = item
                 if kind == "control":
+                    session.send_started = time.monotonic()
                     session.sock.sendall(data)
+                    session.send_started = None
                 else:
                     packet = protocol.encode_message(protocol.TYPE_JPEG, data)
+                    session.send_started = time.monotonic()
                     session.sock.sendall(packet)
+                    session.send_started = None
                     session.frames_sent += 1
                     session.bytes_sent += len(packet)
         except (OSError, protocol.ProtocolError) as exc:
@@ -812,6 +825,17 @@ class HostServer:
         with self._sessions_lock:
             sessions = [s for s in self._sessions.values() if s.authenticated]
         for session in sessions:
+            if session.send_stalled(now, config.SEND_STALL_TIMEOUT):
+                if not session.reaping:        # once: this runs on every captured frame
+                    session.reaping = True
+                    # The writer is stuck inside sendall to a peer that stopped reading. TCP
+                    # alone would keep this open for minutes, and the stuck writer also stops
+                    # the PINGs, so close it here; the close wakes the blocked sendall.
+                    self._emit("log", "Viewer '%s' stopped reading for %.0f s; disconnecting"
+                               % (session.display, config.SEND_STALL_TIMEOUT))
+                    threading.Thread(target=self._cleanup_session, args=(session, "send stalled"),
+                                     name="reap-" + session.id, daemon=True).start()
+                continue
             message = session.make_ping(now)
             if message is not None:
                 self._send(session, message)
