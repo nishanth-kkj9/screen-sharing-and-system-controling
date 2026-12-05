@@ -478,19 +478,28 @@ class HostServer:
                                  name="deny", daemon=True).start()
                 self._emit("log", "Connection from %s refused: viewer limit reached" % addr[0])
                 continue
-            sock.settimeout(config.JOIN_TIMEOUT)   # C9: until JOIN_ACCEPT is sent
-            session.reader_thread = threading.Thread(
-                target=self._reader_loop, args=(session,), name="reader-" + session.id, daemon=True)
-            session.writer_thread = threading.Thread(
-                target=self._writer_loop, args=(session,), name="writer-" + session.id, daemon=True)
-            # Writer first: the reader may deny the JOIN at once and close() waits on it.
-            session.writer_thread.start()
-            session.reader_thread.start()
-            # JOIN_TIMEOUT is only a per-recv timeout: a peer that sends one byte every
-            # few seconds would hold a pending slot for ever. This is a real deadline.
-            session.join_timer = threading.Timer(config.JOIN_TIMEOUT, self._join_expired, args=(session,))
-            session.join_timer.daemon = True
-            session.join_timer.start()
+            try:
+                sock.settimeout(config.JOIN_TIMEOUT)   # C9: until JOIN_ACCEPT is sent
+                session.reader_thread = threading.Thread(
+                    target=self._reader_loop, args=(session,), name="reader-" + session.id, daemon=True)
+                session.writer_thread = threading.Thread(
+                    target=self._writer_loop, args=(session,), name="writer-" + session.id, daemon=True)
+                # Writer first: the reader may deny the JOIN at once and close() waits on it.
+                session.writer_thread.start()
+                session.reader_thread.start()
+                # JOIN_TIMEOUT is only a per-recv timeout: a peer that sends one byte every
+                # few seconds would hold a pending slot for ever. This is a real deadline.
+                session.join_timer = threading.Timer(config.JOIN_TIMEOUT, self._join_expired, args=(session,))
+                session.join_timer.daemon = True
+                session.join_timer.start()
+            except (OSError, RuntimeError) as exc:
+                # The peer reset before settimeout, or no thread could be started. The
+                # slot was reserved above, so it must be given back, and the accept loop
+                # (which is what lets any later Viewer in) must keep running.
+                logger.warning("could not set up the connection from %s: %r", addr[0], exc)
+                self._emit("log", "Connection from %s dropped during setup: %s" % (addr[0], exc))
+                self._cleanup_session(session, "setup failed")
+                continue
             self._emit("log", "Connection from %s:%s waiting for JOIN" % addr)
 
     def _join_expired(self, session):
@@ -557,8 +566,8 @@ class HostServer:
                     break                      # cannot happen: recv_message rejects it
                 try:
                     msg = protocol.decode_json_payload(payload)
-                except protocol.ProtocolError:
-                    break                      # stream is unsynchronised; just close
+                except (protocol.ProtocolError, RecursionError):
+                    break                      # unreadable (or absurdly nested) message; just close
                 if not self._dispatch(session, msg):
                     break
         except (OSError, protocol.ProtocolError, protocol.ConnectionClosed) as exc:
@@ -581,8 +590,8 @@ class HostServer:
                 return False
             try:
                 msg = protocol.decode_json_payload(payload)
-            except protocol.ProtocolError:
-                return False
+            except (protocol.ProtocolError, RecursionError):
+                return False       # RecursionError: absurdly nested JSON
             if msg.get("type") != "JOIN" or protocol.validate_message(msg, protocol.VIEWER_TO_HOST):
                 self._try_send_error(session, "unsupported_message")
                 return False
@@ -594,11 +603,12 @@ class HostServer:
                 self._send(session, {"type": "JOIN_DENIED", "reason": "invalid_name"})
                 return False
             code = msg.get("session_code")
+            expected = self.session_code       # read once: stop_sharing() may clear it meanwhile
             # compare_digest() raises TypeError on non-ASCII text, and "" would
             # match a stopped Host whose session_code is None, so validate first.
             if (not isinstance(code, str) or not code.isascii()
-                    or self.session_code is None
-                    or not secrets.compare_digest(code, self.session_code)):
+                    or expected is None
+                    or not secrets.compare_digest(code, expected)):
                 session.bad_codes += 1
                 self._send(session, {"type": "JOIN_DENIED", "reason": "invalid_session_code"})
                 if session.bad_codes >= config.MAX_BAD_SESSION_CODES:

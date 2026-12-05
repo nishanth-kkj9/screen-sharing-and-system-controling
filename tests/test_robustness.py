@@ -169,3 +169,68 @@ class JoinDeadline(HostCase):
         self.assertEqual(len(self.srv._sessions), 1)
         self.srv._send_pings()                              # still a working connection
         self.assertEqual(self.thread_errors, [])
+
+
+def nested_json_frame(depth=30000):
+    """A well-framed JSON message nested far deeper than the interpreter can parse."""
+    body = ("[" * depth + "]" * depth).encode()
+    return protocol.encode_message(protocol.TYPE_JSON, body)
+
+
+class NestedJsonIsRejectedNotFatal(HostCase):
+    """S8: json.loads raises RecursionError (not ValueError) on deeply nested input. It used
+    to escape the reader thread as an uncaught exception."""
+
+    def test_host_closes_a_peer_that_sends_nested_json_before_joining(self):
+        s = self.raw()
+        s.sendall(nested_json_frame())
+        self.assertTrue(wait_for(lambda: len(self.srv._sessions) == 0))
+        time.sleep(0.3)                    # the thread's excepthook runs after its finally block
+        self.assertEqual(self.thread_errors, [])
+
+    def test_host_closes_a_joined_viewer_that_sends_nested_json(self):
+        s = self.join("Real")
+        self.assertIsNotNone(self.next_json(s, "JOIN_ACCEPT"))
+        s.sendall(nested_json_frame())
+        self.assertTrue(wait_for(lambda: len(self.srv._sessions) == 0))
+        time.sleep(0.3)                    # the thread's excepthook runs after its finally block
+        self.assertEqual(self.thread_errors, [])
+
+    def test_viewer_client_drops_nested_json_from_a_host_and_stays_connected(self):
+        from screenshare import client as client_mod
+        from tests.test_telemetry_wire import make_client
+        c = make_client("V")
+        try:
+            c.connect("127.0.0.1", self.srv.session_code)
+            self.assertTrue(wait_for(lambda: c.state == client_mod.VIEW_ONLY))
+            session = next(iter(self.srv._sessions.values()))
+            session.sock.sendall(nested_json_frame())
+            time.sleep(0.5)
+            self.assertEqual(self.thread_errors, [])
+            self.assertEqual(c.state, client_mod.VIEW_ONLY)
+        finally:
+            c.disconnect(graceful=False)
+
+
+class SetupFailureKeepsAcceptingViewers(HostCase):
+    """F1: an error while setting up one accepted socket used to end the accept loop, so the
+    Host kept showing 'listening' but nobody could join again."""
+
+    def test_a_failed_setup_gives_the_slot_back_and_the_next_viewer_joins(self):
+        real_start = threading.Thread.start
+        calls = []
+
+        def flaky_start(thread):
+            if thread.name.startswith("writer-") and not calls:
+                calls.append(1)
+                raise RuntimeError("can't start new thread")
+            return real_start(thread)
+        threading.Thread.start = flaky_start
+        try:
+            self.raw()                               # setup of this one fails
+            self.assertTrue(wait_for(lambda: calls and len(self.srv._sessions) == 0))
+            good = self.join("Real")
+            self.assertIsNotNone(self.next_json(good, "JOIN_ACCEPT"))
+        finally:
+            threading.Thread.start = real_start
+        self.assertEqual(self.thread_errors, [])

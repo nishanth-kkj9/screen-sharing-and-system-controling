@@ -241,7 +241,7 @@ class ViewerClient:
                 else:
                     try:
                         msg = protocol.decode_json_payload(payload)
-                    except protocol.ProtocolError:
+                    except (protocol.ProtocolError, RecursionError):
                         logger.warning("dropped a malformed JSON message")
                         continue
                     if not self._handle_message(msg):
