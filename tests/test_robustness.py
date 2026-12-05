@@ -339,3 +339,25 @@ class CaptureRecovers(HostCase):
         self.srv._frame_factory = lambda: (_ for _ in ()).throw(RuntimeError("no display"))
         with self.assertLogs("screenshare.server", level="ERROR"):
             self.assertIs(self.srv._recreate_source(old), old)
+
+
+class PowerShellPath(unittest.TestCase):
+    """S4: a bare 'powershell.exe' is resolved by CreateProcess from the current directory
+    before System32. The fixed System32 path is used when it exists."""
+
+    def test_uses_the_system32_path_when_it_exists(self):
+        from screenshare import system_network as sn
+        root = os.path.join("C:" + os.sep, "Windows")
+        want = os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+        self.assertEqual(sn.powershell_path({"SystemRoot": root}, isfile=lambda p: p == want), want)
+        self.assertEqual(sn.PowerShellRunner(exe=None).exe, sn.powershell_path())
+
+    def test_falls_back_to_the_bare_name(self):
+        from screenshare import system_network as sn
+        self.assertEqual(sn.powershell_path({}, isfile=lambda p: True), "powershell.exe")
+        self.assertEqual(sn.powershell_path({"SystemRoot": "C:\\Windows"}, isfile=lambda p: False),
+                         "powershell.exe")
+
+    def test_an_explicit_exe_is_still_honoured(self):
+        from screenshare import system_network as sn
+        self.assertEqual(sn.PowerShellRunner(exe="custom.exe").exe, "custom.exe")

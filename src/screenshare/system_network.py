@@ -174,12 +174,28 @@ def encode_command(script):
     return base64.b64encode(script.encode("utf-16-le")).decode("ascii")
 
 
+def powershell_path(environ=None, isfile=os.path.isfile):
+    """The full path of the built-in Windows PowerShell, else the bare name.
+
+    CreateProcess searches the application's own directory and the current directory
+    before System32, so a bare "powershell.exe" could start a planted copy. The fixed
+    System32 path is used when it exists; the bare name stays the fallback (and is what
+    non-Windows machines get, where the collector reports 'PowerShell not found')."""
+    env = os.environ if environ is None else environ
+    root = env.get("SystemRoot") or env.get("SYSTEMROOT")
+    if root:
+        candidate = os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+        if isfile(candidate):
+            return candidate
+    return "powershell.exe"
+
+
 class PowerShellRunner:
     """Runs one PowerShell batch with a hard time limit and no console window.
     run() returns (json_dict_or_None, error_text_or_None). kill() stops a running one."""
 
     def __init__(self, exe=None):
-        self.exe = exe or "powershell.exe"
+        self.exe = exe or powershell_path()
         self._proc = None
         self._lock = threading.Lock()
 
