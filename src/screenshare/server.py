@@ -42,6 +42,7 @@ class ViewerSession:
         self.stop_event = threading.Event()
         self.reader_thread = None
         self.writer_thread = None
+        self.join_timer = None             # whole-JOIN deadline (see HostServer._join_expired)
         # Statistics for the Host panel (sections 10.1 and 25.3). Written by the
         # writer thread, read by the capture thread when it emits a stats event.
         self.connected_at = time.monotonic()
@@ -485,7 +486,19 @@ class HostServer:
             # Writer first: the reader may deny the JOIN at once and close() waits on it.
             session.writer_thread.start()
             session.reader_thread.start()
+            # JOIN_TIMEOUT is only a per-recv timeout: a peer that sends one byte every
+            # few seconds would hold a pending slot for ever. This is a real deadline.
+            session.join_timer = threading.Timer(config.JOIN_TIMEOUT, self._join_expired, args=(session,))
+            session.join_timer.daemon = True
+            session.join_timer.start()
             self._emit("log", "Connection from %s:%s waiting for JOIN" % addr)
+
+    def _join_expired(self, session):
+        """The JOIN deadline passed. A Viewer that is already authenticated is left alone."""
+        if session.authenticated:
+            return
+        self._emit("log", "Connection from %s timed out without completing JOIN" % session.addr[0])
+        self._cleanup_session(session, "join deadline")
 
     def _deny_connection(self, sock, addr):
         """Send JOIN_DENIED and drain the client's bytes before closing, so the
@@ -843,6 +856,9 @@ class HostServer:
     def _cleanup_session(self, session, reason):
         if not session.mark_cleaned():
             return
+        timer = session.join_timer
+        if timer is not None:
+            timer.cancel()
         session.close()
         with self._sessions_lock:
             self._sessions.pop(session.id, None)

@@ -111,3 +111,61 @@ class PollLoopSurvivesErrors(unittest.TestCase):
             w.stack.tick(now=1002.0, force=True)
         self.assertEqual(len(logs.records), 1)                 # not three
         self.assertIn("KeyError", logs.output[0])
+
+
+class JoinDeadline(HostCase):
+    """F2: JOIN_TIMEOUT used to be a per-recv timeout, so one byte at a time kept a pending
+    slot for ever and six such sockets locked every real Viewer out."""
+
+    def setUp(self):
+        self._old_timeout = config.JOIN_TIMEOUT
+        config.JOIN_TIMEOUT = 0.6
+        super().setUp()
+
+    def tearDown(self):
+        super().tearDown()
+        config.JOIN_TIMEOUT = self._old_timeout
+
+    def trickle(self, seconds):
+        """A valid JOIN sent one byte every 0.2 s: each recv succeeds, the message never ends."""
+        sock = self.raw()
+        data = protocol.encode_json_message({
+            "type": "JOIN", "protocol_version": 1, "client_name": "Slow",
+            "session_code": self.srv.session_code})
+
+        def run():
+            stop = time.monotonic() + seconds
+            for byte in data:
+                if time.monotonic() > stop:
+                    return
+                try:
+                    sock.sendall(bytes([byte]))
+                except OSError:
+                    return
+                time.sleep(0.2)
+        threading.Thread(target=run, daemon=True).start()
+        return sock
+
+    def test_a_trickling_connection_is_dropped_at_the_deadline(self):
+        self.trickle(2.5)
+        self.assertTrue(wait_for(lambda: len(self.srv._sessions) == 1))
+        time.sleep(config.JOIN_TIMEOUT + 0.5)
+        self.assertEqual(len(self.srv._sessions), 0, "pending slot still held after the deadline")
+
+    def test_real_viewers_get_in_after_the_pending_slots_were_held_by_tricklers(self):
+        count = config.MAX_VIEWERS + config.MAX_PENDING_JOINS
+        for _ in range(count):
+            self.trickle(3.0)
+        self.assertTrue(wait_for(lambda: len(self.srv._sessions) == count))
+        time.sleep(config.JOIN_TIMEOUT + 0.5)
+        self.assertEqual(len(self.srv._sessions), 0)
+        good = self.join("Real")
+        self.assertEqual(self.next_json(good, "JOIN_ACCEPT")["type"], "JOIN_ACCEPT")
+
+    def test_a_viewer_that_joined_in_time_is_not_cut_by_the_deadline(self):
+        good = self.join("Real")
+        self.assertIsNotNone(self.next_json(good, "JOIN_ACCEPT"))
+        time.sleep(config.JOIN_TIMEOUT + 0.8)
+        self.assertEqual(len(self.srv._sessions), 1)
+        self.srv._send_pings()                              # still a working connection
+        self.assertEqual(self.thread_errors, [])
