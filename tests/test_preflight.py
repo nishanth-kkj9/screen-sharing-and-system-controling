@@ -16,7 +16,7 @@ class Preflight(unittest.TestCase):
         self.assertEqual(sorted(spec for _mod, _pip, spec in pf.REQUIRED), declared)
 
     def test_nothing_missing_when_everything_is_importable(self):
-        found = {"mss": "10.2.0", "PIL": "10.1.0", "pyautogui": "0.9.54"}
+        found = {"mss": "10.2.0", "PIL": "10.3.0", "pyautogui": "0.9.54"}
         self.assertEqual(pf.missing_packages(version_of=lambda mod: found.get(mod)), [])
 
     def test_missing_and_too_old_packages_are_reported(self):
@@ -28,7 +28,7 @@ class Preflight(unittest.TestCase):
         self.assertIn("9.0.1", reasons["mss"])
 
     def test_upper_bound_is_respected(self):
-        found = {"mss": "11.0.0", "PIL": "10.0.0", "pyautogui": "0.9.54"}
+        found = {"mss": "11.0.0", "PIL": "10.3.0", "pyautogui": "0.9.54"}
         self.assertEqual([m["pip"] for m in pf.missing_packages(version_of=lambda mod: found.get(mod))], ["mss"])
 
     def test_install_command_uses_this_python_and_exact_specs(self):
@@ -41,11 +41,11 @@ class Preflight(unittest.TestCase):
             calls.append(cmd)
             return Done()
 
-        ok, _out = pf.install([{"pip": "Pillow", "spec": ">=10.0"}, {"pip": "mss", "spec": ">=10.2,<11"}], runner=runner)
+        ok, _out = pf.install([{"pip": "Pillow", "spec": ">=10.3.0"}, {"pip": "mss", "spec": ">=10.2,<11"}], runner=runner)
         self.assertTrue(ok)
         import sys
         self.assertEqual(calls[0][:5], [sys.executable, "-m", "pip", "install", "--disable-pip-version-check"])
-        self.assertEqual(calls[0][5:], ["Pillow>=10.0", "mss>=10.2,<11"])
+        self.assertEqual(calls[0][5:], ["Pillow>=10.3.0", "mss>=10.2,<11"])
 
     def test_ensure_asks_first_and_installs_only_on_yes(self):
         state = {"missing": True, "asked": 0, "installed": 0}

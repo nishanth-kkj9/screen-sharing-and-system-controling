@@ -49,7 +49,7 @@ What this does:
 - `.venv` is a project-local virtual environment (ignored by Git); nothing is
   installed into the system Python.
 - `pyproject.toml` holds the three runtime dependencies with bounds:
-  `mss>=10.2,<11`, `Pillow>=10.0`, `PyAutoGUI>=0.9.54`.
+  `mss>=10.2,<11`, `Pillow>=10.3.0`, `PyAutoGUI>=0.9.54`.
 - The editable install (`-e .`) puts the `screenshare` package on the import path
   and creates a `screenshare` command inside `.venv\Scripts`.
 
