@@ -58,7 +58,7 @@ network-screen-sharing/
 ├── AGENTS.md                   # Working rules for this project
 ├── opencode.jsonc              # Tool permissions for the repository
 ├── .gitignore                  # .venv/, __pycache__/, *.pyc, build artifacts, local logs
-├── tests/                      # 23 test modules, 421 tests: unit, protocol, GUI smoke, regression
+├── tests/                      # 24 test modules, 440 tests: unit, protocol, GUI smoke, regression
 └── docs/
     ├── test_results.md             # What has actually been tested, and what has not
     ├── DEMO_TRANSPORT.md           # Module-4 demo script and expected output

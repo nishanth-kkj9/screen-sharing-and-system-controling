@@ -1,6 +1,6 @@
 # Test Results — recorded honestly (section 0, rule 11)
 
-Current suite: 421 tests (sections 1, 6 and 9 describe earlier builds; the 127-test breakdown is in SETUP_GUIDE.md). Last full run: **421 tests, OK, 4 skipped** on Windows 11 / Python 3.15.2 with the project `.venv` (2026-12-04, 136.5 s).
+Current suite: 440 tests (421 plus the 19 in `tests/test_robustness.py`; sections 1, 6 and 9 describe earlier builds; the 127-test breakdown is in SETUP_GUIDE.md). Last full Windows run: **421 tests, OK, 4 skipped** (before the robustness series; the 440-test Windows run is **[U]** not yet done) on Windows 11 / Python 3.15.2 with the project `.venv` (2026-12-04, 136.5 s).
 
 Nothing below was invented. Every line states what was actually run, where, and
 what happened. Items marked **[U]** have **not** been run on the real Windows
@@ -623,3 +623,19 @@ Environment: Linux sandbox, Python 3.12 and 3.10, Tk under Xvfb, real TCP socket
 | New groups: telemetry 18, system_network 26, netstack_model_view 32, telemetry_wire 11 (real sockets), stack_dashboard_gui 6 | all OK |
 
 Not covered by any automated test: real PowerShell output, IP Helper and Native Wi-Fi calls on Windows, DPI scaling, two real computers, collector CPU cost on the student's laptop.
+
+## Robustness series (post-v5 audit)
+
+Run on Linux (Python 3.12 with Tk under Xvfb; Python 3.10; no display), 2026-12-05:
+
+| Run | Result |
+|---|---|
+| 3.12 + Xvfb, full suite | 440 tests, OK |
+| 3.10, no Tk | 440 tests, OK, 132 skipped (GUI tests) |
+| 3.12, no display | 440 tests, OK, 132 skipped (GUI tests) |
+
+Every new test in `tests/test_robustness.py` was also run against the unfixed code and fails
+there (red), then passes with the fix (green). The slow-viewer test passes on both: it is the
+guard that the stall rule does not disconnect a slow but reading Viewer.
+**[U]** Not verified: behaviour on real Windows, a real two-laptop run, and recovery of a
+broken `mss` handle (cannot be reproduced on Linux).
