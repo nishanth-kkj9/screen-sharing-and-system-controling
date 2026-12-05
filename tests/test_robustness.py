@@ -294,3 +294,48 @@ class StalledViewerIsReaped(HostCase):
                 pass
             time.sleep(0.05)
         self.assertEqual(len(self.srv._sessions), 1)
+
+
+class CaptureRecovers(HostCase):
+    """F5: after repeated capture failures the loop kept retrying the same broken source for
+    ever (mss on Windows can stay broken after a display change)."""
+
+    def test_a_broken_source_is_replaced_and_frames_resume(self):
+        self.srv.stop_sharing()
+        made = []
+
+        class Source:
+            """made[0] is start_sharing()'s one-shot probe, made[1] is the capture loop's source:
+            that one works once and then breaks for good; any later one works."""
+
+            def __init__(inner):
+                inner.n = len(made)
+                made.append(inner)
+                inner.good = FakeFrameSource()
+                inner.closed = False
+                inner.calls = 0
+
+            def __call__(inner):
+                inner.calls += 1
+                if inner.n == 1 and inner.calls > 1:
+                    raise OSError("GetDIBits failed")
+                return inner.good()
+
+            def close(inner):
+                inner.closed = True
+        self.srv._frame_factory = Source
+        self.assertIsNone(self.srv.start_sharing())
+        s = self.join("V")
+        self.assertIsNotNone(self.next_json(s, "JOIN_ACCEPT"))
+        frames_before = next(iter(self.srv._sessions.values())).frames_sent
+        self.assertTrue(wait_for(
+            lambda: next(iter(self.srv._sessions.values())).frames_sent > frames_before + 2, timeout=10.0),
+            "frames never resumed after the source broke")
+        self.assertTrue(made[1].closed)
+        self.assertEqual(self.thread_errors, [])
+
+    def test_the_old_source_is_kept_when_the_factory_fails(self):
+        old = object()
+        self.srv._frame_factory = lambda: (_ for _ in ()).throw(RuntimeError("no display"))
+        with self.assertLogs("screenshare.server", level="ERROR"):
+            self.assertIs(self.srv._recreate_source(old), old)

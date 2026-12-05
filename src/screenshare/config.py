@@ -23,6 +23,7 @@ MAX_CONTROL_QUEUE_ITEMS = 128      # messages per connection
 JOIN_TIMEOUT = 10.0                # seconds until JOIN_ACCEPT is sent (section 0.3 C9)
 PING_INTERVAL = 1.0                # Host -> Viewer PING period (extension, docs/EXTENSIONS.md)
 SEND_STALL_TIMEOUT = 30.0          # one send blocked this long: the peer stopped reading, disconnect it
+CAPTURE_RECREATE_AFTER = 3         # consecutive capture failures before the frame source is recreated
 PING_TIMEOUT = 5.0                 # an unanswered PING is forgotten after this long
 
 # Five-layer dashboard telemetry (extension, docs/EXTENSIONS.md). Both sides send only

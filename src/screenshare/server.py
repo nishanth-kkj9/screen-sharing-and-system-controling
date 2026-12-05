@@ -780,6 +780,10 @@ class HostServer:
                     failures += 1
                     if failures == 5:          # warn once, not on every retry
                         self._emit("warning", "Screen capture keeps failing; Viewers receive no new frames")
+                    if failures % config.CAPTURE_RECREATE_AFTER == 0:
+                        # A long-running mss handle can stay broken on Windows (display
+                        # change, GetDIBits failures); a fresh one often works again.
+                        source = self._recreate_source(source)
                     time.sleep(0.5)
                     continue
                 failures = 0
@@ -799,6 +803,22 @@ class HostServer:
         finally:
             if source is not None and hasattr(source, "close"):
                 source.close()
+
+    def _recreate_source(self, old):
+        """A new frame source after repeated failures; the old one is kept if the factory
+        raises, so a transient error cannot leave the loop with no source at all."""
+        try:
+            new = self._frame_factory()
+        except Exception:
+            logger.exception("could not recreate the screen capture source; keeping the old one")
+            return old
+        if hasattr(old, "close"):
+            try:
+                old.close()
+            except Exception:
+                logger.debug("closing the old capture source failed", exc_info=True)
+        logger.info("screen capture source recreated")
+        return new
 
     # ---------------- helpers ----------------
 
