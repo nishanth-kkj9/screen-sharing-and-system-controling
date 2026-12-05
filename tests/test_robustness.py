@@ -35,6 +35,7 @@ class PollLoopSurvivesErrors(unittest.TestCase):
         self.root = tk.Tk()
         self.root.withdraw()
         self.windows = []
+        self.big_font = None
 
     def tearDown(self):
         for w in self.windows:
@@ -44,6 +45,9 @@ class PollLoopSurvivesErrors(unittest.TestCase):
                 after_id = getattr(w, name, None)
                 if after_id is not None:
                     self.root.after_cancel(after_id)
+        self.big_font = None                         # release Tk objects on THIS thread, not in a GC pass
+        import gc
+        gc.collect()
         self.root.destroy()
         del os.environ["SCREENSHARE_SETTINGS"]
         self.tmp.cleanup()
@@ -101,6 +105,27 @@ class PollLoopSurvivesErrors(unittest.TestCase):
             w._poll()
         self.assertIn("after-the-bad-one", self._log_text(w))
         self.assertIsNotNone(w._after_id)
+
+    def test_legacy_tables_are_never_narrower_than_their_headings(self):
+        """U1: fixed pixel widths clipped headings once the heading font is larger (Windows
+        display scaling). A big heading font reproduces that on any machine."""
+        from tkinter import font as tkfont, ttk
+        big = tkfont.Font(root=self.root, family=tkfont.nametofont("TkDefaultFont").actual("family"), size=16, weight="bold")
+        self.big_font = big                          # keep a reference: Tk drops unreferenced fonts
+        ttk.Style(self.root).configure("Treeview.Heading", font=big)
+        w = self.host()
+        w.on_dashboard()
+        dash = w.dashboard
+        head = big
+        clipped = []
+        for name in ("table", "explain"):
+            tree = getattr(dash, name)
+            for col in ["#0"] + list(tree["columns"]):
+                text = tree.heading(col, "text")
+                if head.measure(text) + 20 > tree.column(col, "width"):
+                    clipped.append((name, text, tree.column(col, "width")))
+        dash.destroy()
+        self.assertEqual(clipped, [])
 
     def test_controller_tick_never_raises_and_logs_a_repeating_error_once(self):
         w = self.host()

@@ -292,6 +292,25 @@ class SmoothScroller:
             self._job = None
 
 
+def heading_width(widget, text, default):
+    """A column is never narrower than its own heading (the heading font is larger than the
+    body font on Windows, so fixed pixel widths clipped words like 'Window')."""
+    style = ttk.Style(widget)
+    value = style.lookup("Treeview.Heading", "font") or "TkHeadingFont"
+    try:
+        font = tkfont.Font(root=widget, font=value)
+    except tk.TclError:
+        font = tkfont.Font(root=widget, font="TkHeadingFont")
+    return max(default, font.measure(str(text)) + 24)
+
+
+def add_xscrollbar(tree, parent):
+    """A horizontal scrollbar, so a table wider than its panel is scrolled, not cut off."""
+    xscroll = ttk.Scrollbar(parent, orient="horizontal", command=tree.xview)
+    tree.configure(xscrollcommand=xscroll.set)
+    xscroll.pack(fill="x")
+
+
 class LayerPanel(ttk.Frame):
     """One computer's view of one layer: cards, tables, notes. Scrolls vertically."""
 
@@ -797,11 +816,13 @@ class NetworkStackDashboard(tk.Toplevel):
         columns = transport_view.VIEWER_COLUMNS[1:]
         self.table = ttk.Treeview(top, columns=columns, height=3)
         self.table.heading("#0", text=transport_view.VIEWER_COLUMNS[0])
-        self.table.column("#0", width=150, anchor="w")
+        self.table.column("#0", width=heading_width(self, transport_view.VIEWER_COLUMNS[0], 150),
+                          anchor="w")
         for column, width in zip(columns, (80, 80, 110, 80, 85, 105, 85, 115)):
             self.table.heading(column, text=column)
-            self.table.column(column, width=width, anchor="e", minwidth=60)
+            self.table.column(column, width=heading_width(self, column, width), anchor="e", minwidth=60)
         self.table.pack(fill="x")
+        add_xscrollbar(self.table, top)
         self.note = ttk.Label(top, text="", wraplength=900, justify="left")
         self.note.pack(anchor="w", pady=(4, 0))
         bottom = ttk.LabelFrame(extra, text="What TCP is doing for this program", padding=6)
@@ -810,10 +831,11 @@ class NetworkStackDashboard(tk.Toplevel):
         self.explain.heading("#0", text="TCP feature")
         self.explain.heading("what", text="What it does")
         self.explain.heading("evidence", text="Live evidence")
-        self.explain.column("#0", width=160, anchor="w")
-        self.explain.column("what", width=240, anchor="w")
-        self.explain.column("evidence", width=420, anchor="w")
+        self.explain.column("#0", width=heading_width(self, "TCP feature", 160), anchor="w")
+        self.explain.column("what", width=heading_width(self, "What it does", 240), anchor="w")
+        self.explain.column("evidence", width=heading_width(self, "Live evidence", 420), anchor="w")
         self.explain.pack(fill="x")
+        add_xscrollbar(self.explain, bottom)
         self.update_stats({"viewers": []})
 
     # ---- behaviour
