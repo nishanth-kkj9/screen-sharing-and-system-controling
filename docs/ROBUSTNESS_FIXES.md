@@ -29,3 +29,11 @@ measurable from Windows counters, so it is not shown).
 | S8, F7b | Module 5: client-server programming, protocol parsing |
 | F5 | Module 1: physical/media layer behaviour as seen by the application |
 | F10, U1 | Dashboard reliability (no new topic; the UI prints no module names) |
+
+## Live check against a running Host
+
+`python tools/verify_robustness_live.py --port 5000 --code <session code> --scenario all` opens
+its own TCP connections (it never touches the mouse, keyboard or screen) and prints PASS/FAIL
+with the measured seconds for: a trickled JOIN (dropped at the JOIN deadline), a nested-JSON
+message (connection closed, Host keeps running), a normal JOIN afterwards, and a Viewer that
+stops reading (disconnected by the Host; about 2 minutes with the default 30 s limit).
