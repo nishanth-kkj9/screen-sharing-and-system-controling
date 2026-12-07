@@ -1,6 +1,6 @@
 # Test Results — recorded honestly (section 0, rule 11)
 
-Current suite: 440 tests (421 plus the 19 in `tests/test_robustness.py`; sections 1, 6 and 9 describe earlier builds; the 127-test breakdown is in SETUP_GUIDE.md). Last full Windows run: **440 tests, OK, 4 skipped** on Windows 11 / Python 3.15.2 with the project `.venv` (2026-12-07, 173.410 s).
+Current suite: 440 tests (421 plus the 19 in `tests/test_robustness.py`; sections 1, 6 and 9 describe earlier builds; the 127-test breakdown is in SETUP_GUIDE.md). Last full Windows run: **440 tests, OK, 4 skipped** on Windows 11 / Python 3.15.2 with the project `.venv` (2026-12-07, 187.386 s).
 
 Nothing below was invented. Every line states what was actually run, where, and
 what happened. Items marked **[U]** have **not** been run on the real Windows
@@ -637,5 +637,24 @@ Run on Linux (Python 3.12 with Tk under Xvfb; Python 3.10; no display), 2026-12-
 Every new test in `tests/test_robustness.py` was also run against the unfixed code and fails
 there (red), then passes with the fix (green). The slow-viewer test passes on both: it is the
 guard that the stall rule does not disconnect a slow but reading Viewer.
-**[U]** Not verified: behaviour on real Windows, a real two-laptop run, and recovery of a
-broken `mss` handle (cannot be reproduced on Linux).
+
+Windows 11 / Python 3.15.2, 2026-12-07 (real Host on port 5000, local Viewer):
+
+| Check | Result |
+|---|---|
+| full suite with the fixes | 440 tests, OK (4 skipped) |
+| `tests.test_robustness` alone | 19 tests, OK |
+| new tests against unfixed `e2a967c` | FAILED (failures=9, errors=7); 3 pass |
+| live check, `tools/verify_robustness_live.py` | PASS trickle 10.5 s (deadline 10 s); PASS nested; PASS after; PASS stall |
+| legacy tables at the default window size | every heading readable, a horizontal scrollbar under both tables |
+
+U1 follow-up: a ttk Treeview shrinks columns down to `minwidth`, so the first fix still
+clipped headings side-by-side at the default window size. `minwidth` now equals the
+heading-derived width, and the test checks `min(width, minwidth)`.
+
+One full-suite run failed 5 `EndToEndFlow` joins while leftover app processes held port-5000
+state. The same run also failed on clean `HEAD`; after those processes were stopped the class
+passed 6/6 and the full suite passed, so those failures were environmental, not from the fixes.
+
+Still **[U]**: a real two-laptop run, and recovery of a broken `mss` handle (cannot be
+reproduced here).
