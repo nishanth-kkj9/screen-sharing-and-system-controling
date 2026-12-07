@@ -7,7 +7,7 @@
 | Path | Purpose | Evidence |
 |------|---------|----------|
 | `src/screenshare/` | All application source (26 modules) | directory listing |
-| `tests/` | 24 `unittest` modules, 440 test cases | `tests/test_*.py`; loader count 440 |
+| `tests/` | 25 `unittest` modules, 444 test cases | `tests/test_*.py`; loader count 444 |
 | `demo/` | `transport_demos.py`, separate Module-4 demos on TCP 6000, standard library only | `demo/transport_demos.py` |
 | `tools/` | Operator-only helpers: `pcap_report.py`, `verify_robustness_live.py`, `requirements-tools.txt` | `tools/` |
 | `docs/` | Verification records, dashboard design/metrics, demo scripts, syllabus coverage | `docs/` |

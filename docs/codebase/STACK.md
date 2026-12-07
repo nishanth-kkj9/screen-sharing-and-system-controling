@@ -6,7 +6,7 @@
 
 | Area | Value | Evidence |
 |------|-------|----------|
-| Primary language | Python (all 26 source modules, 24 test modules) | `src/screenshare/*.py`, `tests/test_*.py` |
+| Primary language | Python (all 26 source modules, 25 test modules) | `src/screenshare/*.py`, `tests/test_*.py` |
 | Runtime + version | CPython `>=3.10` declared; the checked-in virtual environment runs 3.15.2 | `pyproject.toml` (`requires-python`), `.\.venv\Scripts\python.exe --version` |
 | Package manager | pip, with the `setuptools` build backend | `pyproject.toml` (`[build-system]`, `[project]`) |
 | Module/build system | setuptools src-layout; console script `screenshare` | `pyproject.toml` (`[project.scripts]`, `[tool.setuptools.packages.find]`) |

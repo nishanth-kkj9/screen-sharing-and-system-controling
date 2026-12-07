@@ -92,7 +92,7 @@ TELEMETRY only with peers that subscribed, and feeds `trends.TrendStore` and the
   `SIO_TCP_INFO` cannot execute on the Linux development machine; they are covered by
   recorded-shape tests and marked **[U]** for a real Windows laptop
   (`docs/DASHBOARD_METRICS.md`, `tcpstats.py` comment).
-- **Large window modules.** `gui.py` (1082 lines) and `stack_dashboard.py` (939 lines) mix
+- **Large window modules.** `gui.py` (1222 lines) and `stack_dashboard.py` (1038 lines) mix
   layout, event wiring and presentation; a change there has a wide blast radius.
 - **Telemetry is untrusted input.** The receiver sanitises depth, keys, items, string length
   and total size (`telemetry.py`), but a malformed message must still be treated as hostile.

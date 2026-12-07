@@ -20,8 +20,8 @@ python -m unittest tests.test_protocol -v
 python -c "import unittest; print(unittest.defaultTestLoader.discover('tests').countTestCases())"
 ```
 
-- Measured in this session: **24 test modules, 440 test cases** (`unittest` loader count).
-- Last recorded full run: **`Ran 440 tests`, `OK (skipped=4)`**, 187.386 s on Windows
+- Measured in this session: **25 test modules, 444 test cases** (440 plus the 4 in `tests/test_v7_hardening.py`) (`unittest` loader count).
+- Last recorded full run on Windows (before the v7 tests): **`Ran 440 tests`, `OK (skipped=4)`**, 187.386 s on Windows
   (`docs/test_results.md`; run earlier in this session). The four skips are the non-Windows
   fallback test in `test_system_network.py` and Linux-only tests that do not apply on Windows.
 
