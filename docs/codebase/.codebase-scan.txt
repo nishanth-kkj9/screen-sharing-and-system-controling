@@ -1,0 +1,314 @@
+
+=== DIRECTORY TREE (max depth 3, source files only) ===
+.gitignore
+.opencode
+.opencode\agents
+.opencode\agents\dashboard-reviewer.md
+.opencode\commands
+.opencode\commands\verify-dashboard.md
+.ruff_cache
+.ruff_cache\.gitignore
+.ruff_cache\0.15.22
+.ruff_cache\0.15.22\13626441949764122322
+.ruff_cache\0.15.22\1513148707821988730
+.ruff_cache\CACHEDIR.TAG
+.serena
+.serena\.gitignore
+.serena\cache
+.serena\cache\python
+.serena\cache\python\document_symbols.pkl
+.serena\cache\python\raw_document_symbols.pkl
+.serena\memories
+.serena\memories\dashboard-verification-state.md
+.serena\project.local.yml
+.serena\project.yml
+.superpowers
+.superpowers\sdd
+.superpowers\sdd\.gitignore
+.superpowers\sdd\2026-11-23-src-package-layout
+.superpowers\sdd\2026-11-23-src-package-layout\plan-path
+.superpowers\sdd\2026-11-23-src-package-layout\progress.md
+.superpowers\sdd\2026-11-23-src-package-layout\review-3f35ed7..579b272.diff
+.superpowers\sdd\2026-11-23-src-package-layout\review-b417d0b-task1-evidence.md
+.superpowers\sdd\2026-11-23-src-package-layout\review-b417d0b..3f35ed7.diff
+.superpowers\sdd\2026-11-23-src-package-layout\task-1-brief.md
+.superpowers\sdd\2026-11-23-src-package-layout\task-1-report.md
+.superpowers\sdd\2026-11-23-src-package-layout\task-2-brief.md
+.superpowers\sdd\2026-11-23-src-package-layout\task-2-report.md
+.superpowers\sdd\2026-11-23-src-package-layout\task-3-brief.md
+.superpowers\sdd\2026-11-23-src-package-layout\task-3-report.md
+.superpowers\sdd\2026-11-23-src-package-layout\task-4-brief.md
+.superpowers\sdd\2026-11-23-src-package-layout\task-4-report.md
+.superpowers\sdd\2026-11-23-src-package-layout\task-5-brief.md
+.superpowers\sdd\2026-11-23-src-package-layout\task-6-brief.md
+.superpowers\sdd\2026-11-23-src-package-layout\task-7-brief.md
+.vscode
+.vscode\settings.json
+AGENTS.md
+ARCHITECTURE_FINAL_v5.md
+capture.pcapng
+DASHBOARD_ARCHITECTURE.md
+demo
+demo\transport_demos.py
+docs
+docs\codebase
+docs\codebase\.codebase-scan.txt
+docs\DASHBOARD_IMPLEMENTATION.md
+docs\DASHBOARD_METRICS.md
+docs\DASHBOARD_RESEARCH.md
+docs\DEMO_TRANSPORT.md
+docs\EXTENSIONS.md
+docs\ROBUSTNESS_FIXES.md
+docs\superpowers
+docs\superpowers\plans
+docs\superpowers\plans\2026-11-23-src-package-layout.md
+docs\superpowers\specs
+docs\superpowers\specs\2026-11-23-src-package-layout-design.md
+docs\SYLLABUS_COVERAGE.md
+docs\test_results.md
+docs\wireshark_demo.md
+graphify-out
+graphify-out\.graphify_build_state.json
+graphify-out\.graphify_labels.json
+graphify-out\.graphify_labels.json.sig
+graphify-out\.graphify_labels.pending.json
+graphify-out\.graphify_python
+graphify-out\.graphify_root
+graphify-out\2026-11-29
+graphify-out\2026-11-29\.graphify_labels.json
+graphify-out\2026-11-29\cost.json
+graphify-out\2026-11-29\graph.json
+graphify-out\2026-11-29\GRAPH_REPORT.md
+graphify-out\2026-11-29\manifest.json
+graphify-out\2026-11-30
+graphify-out\2026-11-30\.graphify_labels.json
+graphify-out\2026-11-30\cost.json
+graphify-out\2026-11-30\graph.json
+graphify-out\2026-11-30\GRAPH_REPORT.md
+graphify-out\2026-11-30\manifest.json
+graphify-out\2026-12-02
+graphify-out\2026-12-02\.graphify_labels.json
+graphify-out\2026-12-02\cost.json
+graphify-out\2026-12-02\graph.json
+graphify-out\2026-12-02\GRAPH_REPORT.md
+graphify-out\2026-12-02\manifest.json
+graphify-out\2026-12-03
+graphify-out\2026-12-03\.graphify_labels.json
+graphify-out\2026-12-03\cost.json
+graphify-out\2026-12-03\graph.json
+graphify-out\2026-12-03\GRAPH_REPORT.md
+graphify-out\2026-12-03\manifest.json
+graphify-out\2026-12-04
+graphify-out\2026-12-04\.graphify_labels.json
+graphify-out\2026-12-04\cost.json
+graphify-out\2026-12-04\graph.json
+graphify-out\2026-12-04\GRAPH_REPORT.md
+graphify-out\2026-12-04\manifest.json
+graphify-out\2026-12-07
+graphify-out\2026-12-07\.graphify_labels.json
+graphify-out\2026-12-07\cost.json
+graphify-out\2026-12-07\graph.json
+graphify-out\2026-12-07\GRAPH_REPORT.md
+graphify-out\2026-12-07\manifest.json
+graphify-out\cache
+graphify-out\cache\ast
+graphify-out\cache\ast\v0.9.108-s45-g460503b3f2a4
+graphify-out\cache\last_query_stamp
+graphify-out\cache\semantic
+graphify-out\cache\semantic\p3d3a4e0b5d54
+graphify-out\cache\stat-index.json
+graphify-out\cost.json
+graphify-out\graph.html
+graphify-out\graph.json
+graphify-out\GRAPH_REPORT.md
+graphify-out\manifest.json
+graphify-out\needs_update
+opencode.jsonc
+pyproject.toml
+README.md
+SETUP_GUIDE.md
+src
+src\screenshare
+src\screenshare\__init__.py
+src\screenshare\__main__.py
+src\screenshare\app.py
+src\screenshare\client.py
+src\screenshare\config.py
+src\screenshare\demo_guide.py
+src\screenshare\geometry.py
+src\screenshare\gui.py
+src\screenshare\keymap.py
+src\screenshare\latest_slot.py
+src\screenshare\netstack_model.py
+src\screenshare\netstack_view.py
+src\screenshare\outbox.py
+src\screenshare\permissions.py
+src\screenshare\preflight.py
+src\screenshare\protocol.py
+src\screenshare\recorder.py
+src\screenshare\remote_input.py
+src\screenshare\screen_capture.py
+src\screenshare\server.py
+src\screenshare\settings.py
+src\screenshare\stack_controller.py
+src\screenshare\stack_dashboard.py
+src\screenshare\system_network.py
+src\screenshare\tcpstats.py
+src\screenshare\telemetry.py
+src\screenshare\transport_view.py
+src\screenshare\trends.py
+src\screenshare.egg-info
+src\screenshare.egg-info\dependency_links.txt
+src\screenshare.egg-info\entry_points.txt
+src\screenshare.egg-info\PKG-INFO
+src\screenshare.egg-info\requires.txt
+src\screenshare.egg-info\SOURCES.txt
+src\screenshare.egg-info\top_level.txt
+tests
+tests\__init__.py
+tests\test_all.py
+tests\test_audit_fixes.py
+tests\test_demo_guide.py
+tests\test_denial_close_order.py
+tests\test_gui_smoke.py
+tests\test_host_ui.py
+tests\test_netstack_model_view.py
+tests\test_permissions.py
+tests\test_ping.py
+tests\test_preflight.py
+tests\test_protocol.py
+tests\test_recorder.py
+tests\test_robustness.py
+tests\test_screen_capture.py
+tests\test_settings.py
+tests\test_settings_dialog.py
+tests\test_stack_dashboard_gui.py
+tests\test_stats_rates.py
+tests\test_system_network.py
+tests\test_tcpstats_and_view.py
+tests\test_telemetry.py
+tests\test_telemetry_wire.py
+tests\test_v4_dashboard.py
+tests\test_viewer_ui.py
+tools
+tools\pcap_report.py
+tools\requirements-tools.txt
+tools\verify_robustness_live.py
+
+=== STACK DETECTION (manifest files) ===
+
+--- pyproject.toml ---
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "screenshare"
+version = "0.1.0"
+description = "Network-based screen sharing and remote control over TCP"
+requires-python = ">=3.10"
+dependencies = [
+    "mss>=10.2,<11",
+    "Pillow>=10.3.0",
+    "PyAutoGUI>=0.9.54",
+]
+
+[project.scripts]
+screenshare = "screenshare.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+
+=== ENTRY POINTS ===
+No common entry points found. Check 'main' or 'scripts.start' in manifest files above.
+
+=== LINTING AND FORMATTING CONFIG ===
+No linting or formatting config files found in project root.
+
+=== ENVIRONMENT VARIABLE TEMPLATES ===
+No .env.example or .env.template found. Identify required environment variables by searching the code and config for environment variable reads.
+
+=== TODO / FIXME / HACK (production code only, test dirs excluded) ===
+None found.
+
+=== GIT RECENT COMMITS (last 20) ===
+2c023f8 docs: record the Windows robustness verification and this run's suite timing
+e60446c docs: refresh README and SETUP_GUIDE (robustness, preflight, current test facts)
+b93d39e fix(dashboard): pin legacy table column minwidth to the heading width (U1)
+5ca5146 docs: record this run's Windows test timing (440 tests, 4 skipped, 173.410 s)
+5b5f87b docs: record this session's Windows test timing (440 tests, 4 skipped, 166.010 s)
+5b33603 docs: record this run's Windows test timing (440 tests, 4 skipped, 260.115 s)
+aeab689 deps: raise the Pillow floor to 10.3.0 (CVE-2023-50447 fixed in 10.2.0, CVE-2024-28219 in 10.3.0)
+6807bff docs: record the 440-test Windows run
+dca043f tools: live robustness check to run against a real Host
+23c293c docs: robustness series (findings, decisions, test counts)
+48a4954 fix(dashboard): legacy tables never narrower than their headings, with a horizontal scrollbar (U1)
+66eac69 fix(system_network): start PowerShell from its System32 path when present (S4)
+c846bf2 fix(server): recreate the frame source after repeated capture failures (F5)
+c13b512 fix(server): disconnect a Viewer whose single send is blocked over SEND_STALL_TIMEOUT (F3)
+6caf254 fix(server,client): accept-setup failure keeps the loop alive; nested JSON is a protocol error; read session_code once (F1, F7b, S8)
+a53c664 fix(server): whole-JOIN deadline so trickling sockets cannot hold pending slots (F2)
+05264ca fix(gui): dashboard or one event handler error can no longer stop the window poll loop (F10)
+e2a967c docs: record the 421-test Windows run
+97db5de fix(capture): refuse a decoded frame larger than any allowed screen
+0bf294b docs: list root documents in the project tree
+
+=== HIGH-CHURN FILES (last 90 days, top 20) ===
+  16 docs/test_results.md
+  16 README.md
+  13 SETUP_GUIDE.md
+  12 src/screenshare/gui.py
+  10 src/screenshare/server.py
+   8 tests/test_robustness.py
+   7 src/screenshare/stack_dashboard.py
+   7 tests/test_stack_dashboard_gui.py
+   6 src/screenshare/config.py
+   6 src/screenshare/client.py
+   6 .gitignore
+   6 AGENTS.md
+   6 src/screenshare/netstack_view.py
+   6 tests/test_netstack_model_view.py
+   5 src/screenshare/stack_controller.py
+   5 tests/test_audit_fixes.py
+   5 docs/DEMO_TRANSPORT.md
+   4 src/screenshare/netstack_model.py
+   4 tests/test_gui_smoke.py
+   4 docs/EXTENSIONS.md
+
+=== MONOREPO SIGNALS ===
+No monorepo signals detected.
+
+=== CODE METRICS ===
+Total files scanned: 477
+Total lines of code: 19146
+
+Files by language:
+  Other: 421
+  Python: 56
+
+Top 10 largest files:
+capture.pcapng: 915209.4KB
+.serena\cache\python\document_symbols.pkl: 6555.0KB
+graphify-out\graph.html: 1703.2KB
+.serena\cache\python\raw_document_symbols.pkl: 1636.0KB
+graphify-out\2026-12-07\graph.json: 1590.7KB
+graphify-out\graph.json: 1578.9KB
+graphify-out\2026-12-03\graph.json: 1557.6KB
+graphify-out\2026-12-04\graph.json: 1484.0KB
+graphify-out\2026-12-02\graph.json: 1394.1KB
+graphify-out\2026-11-30\graph.json: 1207.2KB
+
+=== CI/CD PIPELINES ===
+No CI/CD pipelines detected.
+
+=== CONTAINERS & ORCHESTRATION ===
+No containerization configs detected.
+
+=== SECURITY & COMPLIANCE ===
+No security configs detected.
+
+=== PERFORMANCE & TESTING ===
+No performance testing configs detected.
+
+=== SCAN COMPLETE ===
