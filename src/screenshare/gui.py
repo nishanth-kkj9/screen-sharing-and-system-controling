@@ -1109,11 +1109,16 @@ class ViewerWindow:
     def _poll_frames(self):
         if not self._alive:
             return
-        if self.client.image_slot is not None:
-            image = self.client.image_slot.take(timeout=0)
-            if image is not None:
-                self.screen.set_image(image)    # PhotoImage created on the GUI thread
-        self._frames_after_id = self.root.after(GUI_POLL_MS, self._poll_frames)
+        try:
+            if self.client.image_slot is not None:
+                image = self.client.image_slot.take(timeout=0)
+                if image is not None:
+                    self.screen.set_image(image)    # PhotoImage created on the GUI thread
+        except Exception:                       # one bad frame must not freeze the picture for good
+            logger.exception("showing a frame failed")
+        finally:
+            if self._alive:                     # the loop must always re-arm itself
+                self._frames_after_id = self.root.after(GUI_POLL_MS, self._poll_frames)
 
     STATE_TEXT = {
         client_mod.DISCONNECTED: "disconnected",
