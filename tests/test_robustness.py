@@ -122,8 +122,11 @@ class PollLoopSurvivesErrors(unittest.TestCase):
             tree = getattr(dash, name)
             for col in ["#0"] + list(tree["columns"]):
                 text = tree.heading(col, "text")
-                if head.measure(text) + 20 > tree.column(col, "width"):
-                    clipped.append((name, text, tree.column(col, "width")))
+                # minwidth too: ttk shrinks columns down to it when the panel is narrow,
+                # so a width-only check passes while the heading is still clipped.
+                width = min(tree.column(col, "width"), tree.column(col, "minwidth"))
+                if head.measure(text) + 20 > width:
+                    clipped.append((name, text, width))
         dash.destroy()
         self.assertEqual(clipped, [])
 

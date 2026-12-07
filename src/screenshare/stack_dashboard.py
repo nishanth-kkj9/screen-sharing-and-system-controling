@@ -816,11 +816,12 @@ class NetworkStackDashboard(tk.Toplevel):
         columns = transport_view.VIEWER_COLUMNS[1:]
         self.table = ttk.Treeview(top, columns=columns, height=3)
         self.table.heading("#0", text=transport_view.VIEWER_COLUMNS[0])
-        self.table.column("#0", width=heading_width(self, transport_view.VIEWER_COLUMNS[0], 150),
-                          anchor="w")
+        first = heading_width(self, transport_view.VIEWER_COLUMNS[0], 150)
+        self.table.column("#0", width=first, minwidth=first, anchor="w")
         for column, width in zip(columns, (80, 80, 110, 80, 85, 105, 85, 115)):
             self.table.heading(column, text=column)
-            self.table.column(column, width=heading_width(self, column, width), anchor="e", minwidth=60)
+            w = heading_width(self, column, width)
+            self.table.column(column, width=w, minwidth=w, anchor="e")
         self.table.pack(fill="x")
         add_xscrollbar(self.table, top)
         self.note = ttk.Label(top, text="", wraplength=900, justify="left")
@@ -831,9 +832,14 @@ class NetworkStackDashboard(tk.Toplevel):
         self.explain.heading("#0", text="TCP feature")
         self.explain.heading("what", text="What it does")
         self.explain.heading("evidence", text="Live evidence")
-        self.explain.column("#0", width=heading_width(self, "TCP feature", 160), anchor="w")
-        self.explain.column("what", width=heading_width(self, "What it does", 240), anchor="w")
-        self.explain.column("evidence", width=heading_width(self, "Live evidence", 420), anchor="w")
+        tcp_feature = heading_width(self, "TCP feature", 160)
+        tcp_what = heading_width(self, "What it does", 240)
+        tcp_evidence = heading_width(self, "Live evidence", 420)
+        self.explain.column("#0", width=tcp_feature, minwidth=tcp_feature, anchor="w")
+        self.explain.column("what", width=tcp_what, minwidth=tcp_what, anchor="w")
+        self.explain.column(
+            "evidence", width=tcp_evidence, minwidth=tcp_evidence, anchor="w"
+        )
         self.explain.pack(fill="x")
         add_xscrollbar(self.explain, bottom)
         self.update_stats({"viewers": []})
