@@ -54,7 +54,10 @@ def capture_frame_jpeg(sct):
 def decode_jpeg_image(data):
     """Viewer side: decode JPEG bytes into a Pillow RGB image, or raise CaptureError."""
     try:
-        img = Image.open(io.BytesIO(data))
+        # Trust boundary: the wire type says JPEG, so only the JPEG decoder may run. Without
+        # `formats`, Pillow sniffs the bytes and would hand a crafted GIF/TIFF/PNG/WMF
+        # payload to a different, larger decoder.
+        img = Image.open(io.BytesIO(data), formats=["JPEG"])
         # Trust boundary: the compressed size is capped, the decoded size is not. A tiny
         # JPEG can declare 10000x10000 and make Pillow allocate hundreds of MB.
         if img.width * img.height > MAX_FRAME_PIXELS:
