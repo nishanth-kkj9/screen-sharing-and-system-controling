@@ -53,6 +53,12 @@ What this does:
 - The editable install (`-e .`) puts the `screenshare` package on the import path
   and creates a `screenshare` command inside `.venv\Scripts`.
 
+On every launch `preflight.py` checks that `mss`, `Pillow` and `PyAutoGUI` are present.
+If one is missing it lists it and asks before running `pip` with the same interpreter;
+it installs only those three packages and never touches anything else. Set
+`SCREENSHARE_NO_PREFLIGHT=1` to skip the check (tests, offline demos). An editable
+install (`-e .`) also satisfies the check, so this is only a safety net.
+
 Verify the install:
 
 ```powershell
@@ -265,9 +271,8 @@ protected desktops; Windows blocks synthetic input there by design.
 
 **Stop any running Host first.** The suite's loopback tests bind real TCP sockets
 on `127.0.0.1:5000`. If that bind fails the end-to-end class is **skipped** and the
-run reports `OK (skipped=...)` instead of 127 passing tests; on Windows
-`SO_REUSEADDR` can even let the test Host bind alongside a running one, which gives
-confusing results. Stop the Host first and the full 127 pass.
+run reports `OK (skipped=...)`; on Windows `SO_REUSEADDR` can even let the test Host
+bind alongside a running one, which gives confusing results. Stop the Host first.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
@@ -277,10 +282,12 @@ Expected result:
 
 ```text
 Ran 440 tests in ...
-OK (a few GUI tests are skipped where no display is available)
+OK (skipped=4)
 ```
 
-The suite grew stage by stage; the first 127 tests are: 18 section-24 reference tests (framing, slot, outbox, keys,
+The 4 skips on Windows are the Linux-only and non-Windows fallback tests; the tkinter
+tests run here. The suite is 24 test modules, 440 tests. The first 127 are: 18 section-24
+reference tests (framing, slot, outbox, keys,
 geometry), 12 protocol-contract tests (required fields, directions, reason
 lists), 34 permission/input/statistics tests including a full loopback flow
 (two viewers, grant, revoke, held-key release, viewer limit, wrong codes,
@@ -289,7 +296,22 @@ tests for the audit defects (`tests/test_audit_fixes.py`, DEF-1..DEF-6), 2
 stat-rate tests (`tests/test_stats_rates.py`, negative Host rates), 2
 denial/close-order tests, 7 GUI smoke tests, 4 demo-guide tests, 8 PING/PONG
 tests, 13 Settings tests and 11 kernel-TCP-statistics / transport-view tests.
-The dashboard stages add the remaining tests (`test_netstack_model_view.py`, `test_stack_dashboard_gui.py`, `test_telemetry*.py`, `test_system_network.py`, `test_recorder.py`, `test_preflight.py`, `test_v4_dashboard.py`). No real mouse is moved and no display is required for the non-GUI tests.
+The dashboard stages add the remaining tests (`test_netstack_model_view.py`, `test_stack_dashboard_gui.py`, `test_telemetry*.py`, `test_system_network.py`, `test_recorder.py`, `test_preflight.py`, `test_v4_dashboard.py`), and the post-v5 audit adds
+`tests/test_robustness.py` (19 tests; every fix fails without it). No real mouse is moved and no display is required for the non-GUI tests.
+
+### Live robustness check (optional, needs a running Host)
+
+With the Host already sharing, from another terminal:
+
+```powershell
+.\.venv\Scripts\python.exe tools\verify_robustness_live.py --port 5000 --code <session code> --scenario all
+```
+
+It opens its own TCP connections only (no mouse, keyboard or screen) and prints
+`PASS`/`FAIL` with the measured seconds for: a trickled JOIN dropped at the JOIN
+deadline, a nested-JSON message closing that connection, a normal JOIN still working
+afterwards, and a Viewer that stops reading disconnected by the Host (about 2
+minutes with the default 30 s `SEND_STALL_TIMEOUT`). See `docs/ROBUSTNESS_FIXES.md`.
 
 ---
 
@@ -365,7 +387,7 @@ full session (handshake → JOIN/JPEG data → control grant → revoke → FIN)
 | Remote input does nothing | not `controlling`, allowlist key, or UAC/lock screen | check the state label; only allowlisted keys are forwarded; UAC prompts cannot be controlled |
 | Control stops by itself, Host warns about the fail-safe | Host's physical mouse was moved into a screen corner | move the mouse away; request control again |
 | Remote cursor is offset from the real one | display scaling differs between laptops | the app sets per-monitor DPI awareness; 125% has been verified, other values should be checked on the real Host |
-| Tests report `OK (skipped=...)` instead of 127 passing | a Host still holds port 5000, so the loopback tests skipped (or, with `SO_REUSEADDR`, bound a second listener) | stop the Host, then re-run the suite |
+| Tests report `OK (skipped=...)` or fail to join | a Host still holds port 5000, so the loopback tests skipped or hit another process (or, with `SO_REUSEADDR`, bound a second listener) | stop the Host, confirm `Get-NetTCPConnection -LocalPort 5000` is empty, then re-run the suite |
 | PowerShell blocks `Activate.ps1` | execution policy | `Set-ExecutionPolicy -Scope Process Bypass`, or call `.venv\Scripts\python.exe` directly |
 
 ---
@@ -374,9 +396,11 @@ full session (handshake → JOIN/JPEG data → control grant → revoke → FIN)
 
 `docs/test_results.md` records every check honestly. In short:
 
-- **Verified:** the 127-test suite, the entry points, real screen capture over
-  loopback, a live Host/Viewer session with control granted and revoked, and
-  remote mouse/keyboard/scroll delivery — on Windows 11 at 125% display scaling.
+- **Verified:** the 440-test suite, the entry points, real screen capture over
+  loopback, a live Host/Viewer session with control granted and revoked, remote
+  mouse/keyboard/scroll delivery — on Windows 11 at 125% display scaling — and the
+  post-v5 robustness fixes, whose network part passed a live check against a real
+  Host (`tools/verify_robustness_live.py`).
 - **Not verified yet `[U]`:** two real laptops over a hotspot/router, 150%
   scaling, the firewall rule on a second machine, a Wireshark `.pcapng`, and the
   FIN-sequence proof on the wire.

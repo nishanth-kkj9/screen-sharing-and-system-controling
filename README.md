@@ -50,6 +50,7 @@ network-screen-sharing/
 │   └── transport_demos.py      # Separate Module-4 demos (TCP 6000, standard library only)
 ├── tools/
 │   ├── pcap_report.py          # Reads a capture with Scapy and prints a summary
+│   ├── verify_robustness_live.py # Live PASS/FAIL checks against a real running Host
 │   └── requirements-tools.txt  # Scapy only; not a runtime dependency
 ├── README.md
 ├── SETUP_GUIDE.md              # Install, run, firewall, tests, demos, troubleshooting
@@ -68,6 +69,7 @@ network-screen-sharing/
     ├── DASHBOARD_METRICS.md        # Every metric: source, scope, status
     ├── DASHBOARD_RESEARCH.md       # Why each metric is measured the way it is
     ├── SYLLABUS_COVERAGE.md        # BCS502 syllabus point -> where it is shown
+    ├── ROBUSTNESS_FIXES.md         # Post-v5 audit: reproduced defect -> fix -> test
     └── superpowers/                # Design note and task plan for the src/ layout move
 ```
 
@@ -81,7 +83,9 @@ steps are in **[SETUP_GUIDE.md](SETUP_GUIDE.md)** — this README does not repea
 
 The application is started with `screenshare host` on the sharing laptop and
 `screenshare viewer` on each viewing laptop (or `python -m screenshare host|viewer`);
-`screenshare` alone shows a Host/Viewer chooser.
+`screenshare` alone shows a Host/Viewer chooser. On first launch `preflight.py` checks
+`mss`, `Pillow` and `PyAutoGUI` and offers to install anything missing; it never installs
+without a Yes (`SCREENSHARE_NO_PREFLIGHT=1` skips the check).
 
 ## How it works
 
@@ -122,6 +126,19 @@ There is also **Menu > Settings...** (port, FPS,
 JPEG quality, screen size, Viewer limit; Viewers can also set a name and a
 slow-Viewer delay). `tools/pcap_report.py` summarises a Wireshark capture. These are
 extensions to the specification; see `docs/EXTENSIONS.md` and `docs/DEMO_TRANSPORT.md`.
+
+## Robustness
+
+Nine defects found by a post-v5 audit were reproduced, fixed and covered by
+`tests/test_robustness.py`: a whole-JOIN deadline (trickled bytes cannot hold a pending
+slot), accept-setup errors that no longer end the accept loop, nested JSON treated as a
+protocol error, a Viewer that stops reading disconnected after `SEND_STALL_TIMEOUT`
+(30 s), capture-source recreation after repeated failures, a single read of the session
+code, a PowerShell path taken from System32, dashboard polling that survives handler
+errors, and legacy table headings that are never clipped. Details and the
+looked-at-but-not-changed list are in `docs/ROBUSTNESS_FIXES.md`.
+`tools/verify_robustness_live.py` repeats the network ones against a real running Host
+and prints PASS/FAIL with measured seconds; it opens only its own TCP connections.
 
 ## Known limitations
 
