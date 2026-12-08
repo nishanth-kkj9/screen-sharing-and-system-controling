@@ -613,7 +613,7 @@ def datalink_layer(raw, adapter, adapter_note, now, connected=False):
                  "discard counters are driver totals, and the frame check sequence is usually removed before software "
                  "sees a frame.")
     notes.append("Frame headers (source/destination MAC, EtherType) need a packet capture (Wireshark, Pktmon); "
-                 "802.11 management frames need monitor mode. Frame checks, sliding windows and framing are lab programs.")
+                 "802.11 management frames need monitor mode. Frame checks, sliding windows and framing are not part of this application.")
     return tm.layer(m, tables, notes, age_s=_age(raw, ("adapters",), now))
 
 

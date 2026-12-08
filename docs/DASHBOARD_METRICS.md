@@ -80,7 +80,7 @@ Meaning of the columns:
 ### Not shown on purpose
 
 * TCP slow-start threshold (ssthresh): Windows does not report it through `TCP_INFO_v0`, the interface this program reads. The Transport tab says so in a note.
-* Frame check sequence / CRC, framing, sliding window, routing algorithms: not observable from software (they are lab programs).
+* Frame check sequence / CRC, framing, sliding window, routing algorithms: not observable from software (they are not part of this application).
 
 ### Network layer
 
