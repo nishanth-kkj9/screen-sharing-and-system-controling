@@ -61,19 +61,18 @@ Findings are from Snyk (dependency and code scans) plus manual review of the tru
 | `src/screenshare/client.py` | State machine plus reader/writer threads plus telemetry | 6 commits | Run `test_all`, `test_telemetry_wire`, `test_ping` |
 | `src/screenshare/config.py` | Shared constants imported everywhere | 6 commits | Treat as a contract; changing a value affects tests and docs |
 
-### 6) `[ASK USER]` Questions
+### 6) Questions (answered by the student)
 
-1. [ASK USER] Is encryption/TLS explicitly out of scope for the viva, or should it be planned as a separate approved extension?
-2. [ASK USER] Should the seven generated `docs/codebase/*.md` files be committed on `fix/robustness-v6`, or kept local until you review them?
-3. [ASK USER] Should the untracked scan file `docs/codebase/.codebase-scan.txt` be kept as evidence or removed?
-4. [ASK USER] Will you run the Windows-only dashboard paths (IP Helper, NetTCPInfo, Native Wi-Fi, `SIO_TCP_INFO`) on the demo laptop before submission, and should I add the results to `docs/test_results.md`?
-5. [ASK USER] Is the 915 MB `capture.pcapng` in the working tree still needed, or can it be deleted (it is gitignored and not committed)?
-6. [ASK USER] The Pillow advisory CVE-2026-137940 has no fixed release yet and its code path is unused here; do you accept it as a documented limit until a fixed release exists, given `pyproject.toml` is protected?
-7. [ASK USER] Should `README.md` link to `docs/codebase/` so a reader can find this generated documentation?
+1. TLS/encryption is out of scope for the viva: plain TCP on a LAN, as documented.
+2. Keep the generated `docs/codebase/*.md` files on the branch.
+3. Remove `docs/codebase/.codebase-scan.txt` (removed in the v7 commit).
+4. Yes: the Windows results are added to `docs/test_results.md`.
+5. Keep `capture.pcapng` only for the Wireshark demo; it stays gitignored and is not deleted.
+6. Accept Pillow CVE-2026-137940 as a documented limit: `ImageMath` is not used and no fixed release exists.
+7. Do not link `README.md` to `docs/codebase/`.
 
 ### 7) Evidence
 
-- `docs/codebase/.codebase-scan.txt` (Phase 1 scan: no TODO/FIXME markers, no CI/CD, no containers, no security configs)
 - `src/screenshare/gui.py`, `server.py`, `stack_dashboard.py`, `system_network.py` (size and responsibilities)
 - `src/screenshare/permissions.py`, `remote_input.py`, `telemetry.py` (trust boundaries)
 - `src/screenshare/recorder.py` (formula neutralisation)

@@ -82,4 +82,3 @@ ruff check .
 - `src/screenshare/settings.py`
 - `README.md` (project structure and limitations)
 - `SETUP_GUIDE.md` (install, run, test)
-- `docs/codebase/.codebase-scan.txt` (Phase 1 scan: no CI/CD, containers or security configs)

@@ -21,8 +21,8 @@ python -c "import unittest; print(unittest.defaultTestLoader.discover('tests').c
 ```
 
 - Measured in this session: **25 test modules, 444 test cases** (440 plus the 4 in `tests/test_v7_hardening.py`) (`unittest` loader count).
-- Last recorded full run on Windows (before the v7 tests): **`Ran 440 tests`, `OK (skipped=4)`**, 187.386 s on Windows
-  (`docs/test_results.md`; run earlier in this session). The four skips are the non-Windows
+- Last recorded full run on Windows: **`Ran 444 tests`, `OK (skipped=4)`**, 201.605 s on Windows
+  (`docs/test_results.md`, "v7 verification (Windows)"). The four skips are the non-Windows
   fallback test in `test_system_network.py` and Linux-only tests that do not apply on Windows.
 
 ### 2) Test Layout
@@ -36,7 +36,7 @@ python -c "import unittest; print(unittest.defaultTestLoader.discover('tests').c
   `tests/test_ping.py`) and builds real Tkinter windows with fake capture/input in
   `tests/test_gui_smoke.py`.
 
-Test modules (24):
+Test modules (25):
 
 ```text
 test_all.py                    test_audit_fixes.py        test_demo_guide.py
@@ -46,7 +46,8 @@ test_preflight.py              test_protocol.py           test_recorder.py
 test_robustness.py             test_screen_capture.py     test_settings_dialog.py
 test_settings.py               test_stack_dashboard_gui.py test_stats_rates.py
 test_system_network.py         test_tcpstats_and_view.py  test_telemetry_wire.py
-test_telemetry.py              test_v4_dashboard.py       test_viewer_ui.py
+test_telemetry.py              test_v4_dashboard.py       test_v7_hardening.py
+test_viewer_ui.py
 ```
 
 Largest modules: `test_stack_dashboard_gui.py` (579 lines), `test_permissions.py` (545),

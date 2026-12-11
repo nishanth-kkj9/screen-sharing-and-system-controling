@@ -658,3 +658,24 @@ passed 6/6 and the full suite passed, so those failures were environmental, not 
 
 Still **[U]**: a real two-laptop run, and recovery of a broken `mss` handle (cannot be
 reproduced here).
+
+## v7 verification (Windows)
+
+Recorded on the v7 branch after the five v7 patches were applied (branch `fix/v7-hardening`):
+
+| Check | Result |
+|---|---|
+| Command | `.\.venv\Scripts\python.exe -m unittest discover -s tests -t .` |
+| Result | Ran 444 tests in 201.605s, OK (skipped=4) |
+| Interpreter and Pillow | Python 3.15.2, Pillow 13.0.0 |
+| Red-green on the unfixed source | on `657bb3f` src the 4 new tests give FAILED (failures=4, errors=1); with the fix, OK |
+
+Live check on one machine (loopback, Host + one Viewer):
+
+1. connect: PASS
+2. approved control and revoke: PASS
+3. dashboard on both sides: PASS
+4. Viewer closed mid-stream, Host kept running: PASS
+
+Not verified: two separate computers, Snyk dependency scan (tool could not resolve the
+project), ruff (not installed).

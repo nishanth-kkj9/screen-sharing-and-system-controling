@@ -86,4 +86,3 @@ the import graph.
 - `src/screenshare/app.py`
 - `ARCHITECTURE_FINAL_v5.md` section 14.1 (module boundary table)
 - `AGENTS.md` (protected files and fixed facts)
-- `docs/codebase/.codebase-scan.txt` (Phase 1 directory tree)
