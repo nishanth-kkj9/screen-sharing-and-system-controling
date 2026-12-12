@@ -8,7 +8,7 @@ single-controller remote mouse and keyboard control.
 - **Transport:** OS-provided TCP over IPv4, application port **5000 only**
 - **Framing:** 5-byte header (`struct.Struct("!BI")`) — type (1 byte) + payload length (4 bytes, big-endian)
 - **Message types:** `1` = UTF-8 JSON, `2` = JPEG
-- **Stack:** Python 3 standard library + `mss`, `Pillow`, `PyAutoGUI`
+- **Stack:** Python 3.11 or newer (3.10 is accepted by the package but gets an older Pillow) with the standard library + `mss`, `Pillow`, `PyAutoGUI`
 - **Platform:** Windows 10 / 11 (primary demo platform) and Linux; macOS is not supported
 
 ## Project structure
@@ -59,7 +59,7 @@ network-screen-sharing/
 ├── AGENTS.md                   # Working rules for this project
 ├── opencode.jsonc              # Tool permissions for the repository
 ├── .gitignore                  # .venv/, __pycache__/, *.pyc, build artifacts, local logs
-├── tests/                      # 24 test modules, 440 tests: unit, protocol, GUI smoke, regression
+├── tests/                      # 25 test modules, 444 tests: unit, protocol, GUI smoke, regression
 └── docs/
     ├── test_results.md             # What has actually been tested, and what has not
     ├── DEMO_TRANSPORT.md           # Module-4 demo script and expected output
@@ -76,16 +76,58 @@ network-screen-sharing/
 `.venv/` (the local virtual environment) is created by the setup step and is
 not part of the source tree.
 
-## Setup and running
+## Quick start
 
-All installation, firewall, running, testing, demonstration and troubleshooting
-steps are in **[SETUP_GUIDE.md](SETUP_GUIDE.md)** — this README does not repeat them.
+Every laptop (Host and Viewers), in PowerShell inside the project folder:
 
-The application is started with `screenshare host` on the sharing laptop and
-`screenshare viewer` on each viewing laptop (or `python -m screenshare host|viewer`);
-`screenshare` alone shows a Host/Viewer chooser. On first launch `preflight.py` checks
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e .
+```
+
+Host laptop (the one that shares its screen):
+
+1. One time, in an **administrator** PowerShell: allow TCP 5000 on the Private profile
+   (`New-NetFirewallRule -DisplayName "Student Screen Share TCP 5000" -Direction Inbound -Protocol TCP -LocalPort 5000 -Action Allow -Profile Private`)
+   and make sure the Wi-Fi is set to **Private** (`Get-NetConnectionProfile`).
+2. `screenshare host`, then click **Start Sharing**.
+3. Read the Host's IPv4 address and the 8-character **session code** shown in the window.
+
+Viewer laptop (up to two):
+
+1. `screenshare viewer`
+2. Type the Host's IPv4 address and the session code, then click **Connect**.
+3. Optional: click **Request Control**; the Host clicks **Approve**.
+
+Same-computer test: leave the Host address at `127.0.0.1`.
+Without activating the environment, use `.\.venv\Scripts\python.exe -m screenshare host|viewer`.
+`screenshare` alone opens a Host/Viewer chooser. On first launch `preflight.py` checks
 `mss`, `Pillow` and `PyAutoGUI` and offers to install anything missing; it never installs
 without a Yes (`SCREENSHARE_NO_PREFLIGHT=1` skips the check).
+
+## Which network can it run on?
+
+The Host listens on **TCP port 5000** on all of its IPv4 addresses, and each Viewer connects
+straight to the Host's address. All laptops therefore need to be able to reach each other on
+one network. The program does not need the internet while it runs.
+
+| Network | Should it work? (design; none of these tested on two laptops yet) | What to know |
+| --- | --- | --- |
+| Home, lab or classroom Wi-Fi router you control | **Yes (recommended)** | All laptops join the same Wi-Fi. Set it to Private in Windows and add the firewall rule (SETUP_GUIDE section 6). |
+| Router or switch with **no internet**, Ethernet cable, or two laptops joined by one cable | **Yes** | The program never uses the internet while running. Internet is needed only once, to install the packages. |
+| Phone hotspot (all laptops join the phone's hotspot) | **Yes, if the hotspot lets devices talk to each other** | The program needs no internet. Some phones or carriers block device-to-device traffic; test with `Test-NetConnection` (SETUP_GUIDE section 5). The phone itself cannot be a Host or Viewer. |
+| One laptop's own Windows **Mobile hotspot** (Host laptop creates it, Viewers join) | **Yes** (Windows normally gives the hotspot laptop `192.168.137.1`) | Read the real address on the Host (SETUP_GUIDE section 5). |
+| College, hotel, café or guest Wi-Fi ("public" network) | **Usually no** | These networks commonly block devices from reaching each other (client isolation), and Windows treats them as Public. Use your own hotspot instead. |
+| Two different networks, or over the internet | **No** | No relay server, no encryption, no port forwarding support. Private addresses do not cross routers. |
+| IPv6-only network | **No** | The application uses IPv4 only. |
+
+Verified so far: a Host and a Viewer on one Windows computer (loopback). Two laptops over a
+router or hotspot have **not** been tested yet; run the check in SETUP_GUIDE.md section 5
+(`Test-NetConnection <host-ip> -Port 5000`) before relying on a network. The session code is
+sent without encryption, so use only a network you trust. Details, the firewall rule, the
+hotspot steps and troubleshooting are in **[SETUP_GUIDE.md](SETUP_GUIDE.md)**.
 
 ## How it works
 
