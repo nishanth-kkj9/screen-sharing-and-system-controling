@@ -14,6 +14,8 @@ import time
 from screenshare import config
 from screenshare import protocol
 from screenshare import screen_capture
+from screenshare import tcpstats
+from screenshare import telemetry
 from screenshare.outbox import Outbox
 from screenshare.permissions import PermissionManager
 from screenshare.remote_input import RemoteInput
@@ -32,6 +34,7 @@ class ViewerSession:
         self.addr = addr
         self.name = None
         self.authenticated = False
+        self.admitted = False              # slot taken under _sessions_lock before JOIN_ACCEPT
         self.bad_codes = 0
         # One Outbox per connection (section 7.6 rule 1): ordered control messages
         # plus one latest frame that is replaced instead of queued.
@@ -39,14 +42,31 @@ class ViewerSession:
         self.stop_event = threading.Event()
         self.reader_thread = None
         self.writer_thread = None
+        self.join_timer = None             # whole-JOIN deadline (see HostServer._join_expired)
         # Statistics for the Host panel (sections 10.1 and 25.3). Written by the
         # writer thread, read by the capture thread when it emits a stats event.
         self.connected_at = time.monotonic()
         self.frames_sent = 0
         self.bytes_sent = 0
+        self.send_started = None           # monotonic time a sendall began; None when idle
+        self.reaping = False               # a stalled-send close is already under way
         self._close_lock = threading.Lock()
         self._closed = False
         self._cleaned = False
+        # Application-level round trip (extension, docs/EXTENSIONS.md). Only Viewers
+        # that announced "ping" in JOIN are pinged; the PONG arrives on the reader
+        # thread while the capture thread sends, hence the small lock.
+        self.features = frozenset()
+        self.rtt_ms = None
+        self._ping_lock = threading.Lock()
+        self._ping_id = 0
+        self._ping_sent = None             # (id, monotonic time) of the unanswered PING
+        self._last_ping = 0.0
+        # Five-layer dashboard telemetry (extension, docs/EXTENSIONS.md). tel_sub: how
+        # often THIS Viewer wants the Host's data; peer_tel: the Viewer's own data.
+        self._tel_lock = threading.Lock()
+        self.tel_sub = telemetry.Subscription()
+        self.peer_tel = telemetry.PeerTelemetry()
 
     @property
     def alive(self):
@@ -67,6 +87,33 @@ class ViewerSession:
         (section 7.4: never drop a permission or input transition silently)."""
         return self.outbox.put_control(protocol.encode_json_message(message_dict))
 
+    def send_stalled(self, now, limit):
+        """True when ONE sendall has been blocked for more than `limit` seconds, i.e. the
+        peer stopped reading (a closed lid, a dead Wi-Fi link) while the TCP connection is
+        still open. A slow but moving Viewer never trips this: each sendall returns."""
+        started = self.send_started
+        return started is not None and now - started > limit
+
+    def make_ping(self, now):
+        """The next PING message when one is due, else None."""
+        with self._ping_lock:
+            if "ping" not in self.features:
+                return None
+            if self._ping_sent is not None and now - self._ping_sent[1] < config.PING_TIMEOUT:
+                return None                # still waiting for the previous PONG
+            if now - self._last_ping < config.PING_INTERVAL:
+                return None
+            self._ping_id += 1
+            self._ping_sent = (self._ping_id, now)
+            self._last_ping = now
+            return {"type": "PING", "id": self._ping_id}
+
+    def on_pong(self, ping_id, now):
+        with self._ping_lock:
+            if self._ping_sent is not None and self._ping_sent[0] == ping_id:
+                self.rtt_ms = (now - self._ping_sent[1]) * 1000.0
+                self._ping_sent = None
+
     def mark_cleaned(self):
         with self._close_lock:
             if self._cleaned:
@@ -84,8 +131,9 @@ class ViewerSession:
             self._closed = True
         self.stop_event.set()
         self.outbox.close()
-        if self.writer_thread is not None and self.writer_thread is not threading.current_thread():
-            self.writer_thread.join(timeout=1.0)
+        writer = self.writer_thread
+        if writer is not None and writer is not threading.current_thread() and writer.is_alive():
+            writer.join(timeout=1.0)
         try:
             self.sock.shutdown(socket.SHUT_WR)      # FIN after the queued bytes
         except OSError:
@@ -173,6 +221,8 @@ class HostServer:
         self._last_frame_size = None
         self._stats_mark = (time.monotonic(), 0, 0)
         self._threads = []
+        self.telemetry_share = True        # False: send {"withheld": true} instead of this PC's details
+        self._tel_interest = 0             # seconds between Viewer telemetry messages we asked for; 0 = off
 
     # ---------------- lifecycle ----------------
 
@@ -180,6 +230,9 @@ class HostServer:
         """Returns an error string on failure (GUI shows it), or None on success."""
         if self.state != "stopped":
             return None
+        problem = self._probe_frame()          # fail early, before any Viewer is told it is watching
+        if problem:
+            return "Screen capture is not available: %s" % problem
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -235,7 +288,8 @@ class HostServer:
             joinable.extend(t for t in (session.reader_thread, session.writer_thread) if t)
             session.close()
         for thread in joinable:
-            thread.join(timeout=1.0)          # bounded waits only (section 11.3)
+            if thread.is_alive():
+                thread.join(timeout=1.0)          # bounded waits only (section 11.3)
         self.remote_input.release_all()        # never leave input held (section 9.5)
         self.perm.reset()
         with self._sessions_lock:
@@ -286,6 +340,69 @@ class HostServer:
         self._send(session, {"type": "DISCONNECT", "reason": "host_stopped"})
         self._cleanup_session(session, "disconnected by Host")
 
+    @property
+    def frame_size(self):
+        """(width, height) of the last captured frame, or None before the first one."""
+        return self._last_frame_size
+
+    # ---------------- dashboard telemetry (GUI thread; never the capture loop) -------
+
+    def telemetry_set_interest(self, interval):
+        """Ask every telemetry-capable Viewer to send its own machine data every
+        `interval` seconds (0 = stop). Remembered for Viewers that join later."""
+        interval = telemetry.clamp_interval(interval)
+        if interval == self._tel_interest:
+            return
+        self._tel_interest = interval
+        with self._sessions_lock:
+            sessions = [s for s in self._sessions.values() if s.authenticated]
+        for session in sessions:
+            if config.TELEMETRY_FEATURE in session.features:
+                session.outbox.put_control_soft(protocol.encode_json_message(
+                    {"type": "TELEMETRY_SUBSCRIBE", "interval": interval}),
+                    config.TELEMETRY_SOFT_QUEUE_LIMIT)
+
+    def telemetry_peers(self):
+        """One dict per authenticated Viewer for the dashboard controller."""
+        with self._sessions_lock:
+            sessions = [s for s in self._sessions.values() if s.authenticated]
+        out = []
+        for s in sessions:
+            try:
+                local_ip = s.sock.getsockname()[0]
+            except OSError:
+                local_ip = None
+            out.append({"id": s.id, "name": s.display, "peer": "%s:%d" % s.addr[:2],
+                        "peer_ip": s.addr[0], "local_ip": local_ip,
+                        "supported": config.TELEMETRY_FEATURE in s.features,
+                        "sub_interval": s.tel_sub.interval, "tel": s.peer_tel})
+        return out
+
+    def telemetry_push(self, build, now=None):
+        """Send this Host's data to each subscribed Viewer whose interval has elapsed.
+        build(viewer_id) returns the data dict for that Viewer. Best effort: a busy
+        control queue skips the message; it never closes a session. Returns the count sent."""
+        now = time.monotonic() if now is None else now
+        with self._sessions_lock:
+            sessions = [s for s in self._sessions.values() if s.authenticated]
+        sent = 0
+        for s in sessions:
+            if config.TELEMETRY_FEATURE not in s.features:
+                continue
+            with s._tel_lock:
+                if not s.tel_sub.due(now):
+                    continue
+                seq = s.tel_sub.mark_sent(now)
+            data = build(s.id) if self.telemetry_share else {"withheld": True}
+            message = telemetry.fit(telemetry.envelope("host", seq, data))
+            try:
+                payload = protocol.encode_json_message(message)
+            except protocol.ProtocolError:
+                continue
+            if s.outbox.put_control_soft(payload, config.TELEMETRY_SOFT_QUEUE_LIMIT):
+                sent += 1
+        return sent
+
     def status_snapshot(self):
         with self._sessions_lock:
             sessions = [s for s in self._sessions.values() if s.authenticated]
@@ -310,13 +427,17 @@ class HostServer:
                 "frames": session.frames_sent,
                 "bytes": session.bytes_sent,
                 "skipped": session.frames_skipped,
+                "rtt_ms": session.rtt_ms,                  # application PING/PONG
+                "tcp": tcpstats.read(session.sock),        # kernel counters or None
             })
             frames += session.frames_sent
             bytes_ += session.bytes_sent
         mark_time, mark_frames, mark_bytes = self._stats_mark
         elapsed = now - mark_time
-        fps = (frames - mark_frames) / elapsed if elapsed > 0 else 0.0
-        kbps = (bytes_ - mark_bytes) / elapsed / 1024.0 if elapsed > 0 else 0.0
+        # Viewers that leave lower the totals between two ticks; a rate of sent
+        # data can never be negative, so the tick racing a disconnect reports 0.
+        fps = max(0.0, (frames - mark_frames) / elapsed) if elapsed > 0 else 0.0
+        kbps = max(0.0, (bytes_ - mark_bytes) / elapsed / 1024.0) if elapsed > 0 else 0.0
         self._stats_mark = (now, frames, bytes_)
         return {"viewers": rows, "fps": fps, "kbps": kbps}
 
@@ -326,8 +447,15 @@ class HostServer:
         while not stop_event.is_set():
             try:
                 sock, addr = listener.accept()
-            except OSError:
-                break
+            except OSError as exc:
+                if stop_event.is_set():
+                    break
+                # A transient accept error (the peer reset before accept on Windows,
+                # a momentary fd shortage) must not end sharing for the whole session.
+                logger.warning("accept failed: %s", exc)
+                self._emit("log", "Connection attempt failed at accept: %s" % exc)
+                time.sleep(0.05)
+                continue
             try:
                 sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # C10
             except OSError:
@@ -343,7 +471,9 @@ class HostServer:
                     except OSError:
                         pass
                     break
-                if len(self._sessions) >= config.MAX_VIEWERS:
+                # Spec 5.8 step 5: the Viewer limit counts JOINED Viewers. This
+                # accept-time cap only bounds sockets that are still waiting for JOIN.
+                if len(self._sessions) >= config.MAX_VIEWERS + config.MAX_PENDING_JOINS:
                     denied = True
                 else:
                     denied = False
@@ -357,14 +487,36 @@ class HostServer:
                                  name="deny", daemon=True).start()
                 self._emit("log", "Connection from %s refused: viewer limit reached" % addr[0])
                 continue
-            sock.settimeout(config.JOIN_TIMEOUT)   # C9: until JOIN_ACCEPT is sent
-            session.reader_thread = threading.Thread(
-                target=self._reader_loop, args=(session,), name="reader-" + session.id, daemon=True)
-            session.writer_thread = threading.Thread(
-                target=self._writer_loop, args=(session,), name="writer-" + session.id, daemon=True)
-            session.reader_thread.start()
-            session.writer_thread.start()
+            try:
+                sock.settimeout(config.JOIN_TIMEOUT)   # C9: until JOIN_ACCEPT is sent
+                session.reader_thread = threading.Thread(
+                    target=self._reader_loop, args=(session,), name="reader-" + session.id, daemon=True)
+                session.writer_thread = threading.Thread(
+                    target=self._writer_loop, args=(session,), name="writer-" + session.id, daemon=True)
+                # Writer first: the reader may deny the JOIN at once and close() waits on it.
+                session.writer_thread.start()
+                session.reader_thread.start()
+                # JOIN_TIMEOUT is only a per-recv timeout: a peer that sends one byte every
+                # few seconds would hold a pending slot for ever. This is a real deadline.
+                session.join_timer = threading.Timer(config.JOIN_TIMEOUT, self._join_expired, args=(session,))
+                session.join_timer.daemon = True
+                session.join_timer.start()
+            except (OSError, RuntimeError) as exc:
+                # The peer reset before settimeout, or no thread could be started. The
+                # slot was reserved above, so it must be given back, and the accept loop
+                # (which is what lets any later Viewer in) must keep running.
+                logger.warning("could not set up the connection from %s: %r", addr[0], exc)
+                self._emit("log", "Connection from %s dropped during setup: %s" % (addr[0], exc))
+                self._cleanup_session(session, "setup failed")
+                continue
             self._emit("log", "Connection from %s:%s waiting for JOIN" % addr)
+
+    def _join_expired(self, session):
+        """The JOIN deadline passed. A Viewer that is already authenticated is left alone."""
+        if session.authenticated:
+            return
+        self._emit("log", "Connection from %s timed out without completing JOIN" % session.addr[0])
+        self._cleanup_session(session, "join deadline")
 
     def _deny_connection(self, sock, addr):
         """Send JOIN_DENIED and drain the client's bytes before closing, so the
@@ -396,10 +548,14 @@ class HostServer:
                     return
                 kind, data = item
                 if kind == "control":
+                    session.send_started = time.monotonic()
                     session.sock.sendall(data)
+                    session.send_started = None
                 else:
                     packet = protocol.encode_message(protocol.TYPE_JPEG, data)
+                    session.send_started = time.monotonic()
                     session.sock.sendall(packet)
+                    session.send_started = None
                     session.frames_sent += 1
                     session.bytes_sent += len(packet)
         except (OSError, protocol.ProtocolError) as exc:
@@ -423,11 +579,13 @@ class HostServer:
                     break                      # cannot happen: recv_message rejects it
                 try:
                     msg = protocol.decode_json_payload(payload)
-                except protocol.ProtocolError:
-                    break                      # stream is unsynchronised; just close
+                except (protocol.ProtocolError, RecursionError):
+                    break                      # unreadable (or absurdly nested) message; just close
                 if not self._dispatch(session, msg):
                     break
-        except (OSError, protocol.ProtocolError) as exc:
+        except (OSError, protocol.ProtocolError, protocol.ConnectionClosed) as exc:
+            # ConnectionClosed is not an OSError; a Viewer that hangs up during the
+            # JOIN phase (Test-NetConnection, a port probe, a closed laptop) is normal.
             logger.info("reader for %s ended: %r", session.display, exc)
         finally:
             session.close()
@@ -445,8 +603,8 @@ class HostServer:
                 return False
             try:
                 msg = protocol.decode_json_payload(payload)
-            except protocol.ProtocolError:
-                return False
+            except (protocol.ProtocolError, RecursionError):
+                return False       # RecursionError: absurdly nested JSON
             if msg.get("type") != "JOIN" or protocol.validate_message(msg, protocol.VIEWER_TO_HOST):
                 self._try_send_error(session, "unsupported_message")
                 return False
@@ -458,11 +616,12 @@ class HostServer:
                 self._send(session, {"type": "JOIN_DENIED", "reason": "invalid_name"})
                 return False
             code = msg.get("session_code")
+            expected = self.session_code       # read once: stop_sharing() may clear it meanwhile
             # compare_digest() raises TypeError on non-ASCII text, and "" would
             # match a stopped Host whose session_code is None, so validate first.
             if (not isinstance(code, str) or not code.isascii()
-                    or self.session_code is None
-                    or not secrets.compare_digest(code, self.session_code)):
+                    or expected is None
+                    or not secrets.compare_digest(code, expected)):
                 session.bad_codes += 1
                 self._send(session, {"type": "JOIN_DENIED", "reason": "invalid_session_code"})
                 if session.bad_codes >= config.MAX_BAD_SESSION_CODES:
@@ -470,8 +629,21 @@ class HostServer:
                                % (session.addr[0], session.bad_codes))
                     return False
                 continue                       # retry allowed while attempts remain
+            # Spec 5.8 step 5, after the code check: take a Viewer slot atomically,
+            # so two simultaneous JOINs cannot both get the last one.
+            with self._sessions_lock:
+                full = sum(1 for s in self._sessions.values() if s.admitted) >= config.MAX_VIEWERS
+                if not full:
+                    session.admitted = True
+            if full:
+                self._emit("log", "Connection from %s refused: viewer limit reached" % session.addr[0])
+                self._send(session, {"type": "JOIN_DENIED", "reason": "viewer_limit_reached"})
+                return False
             # Authenticated.
             session.name = name
+            offered = msg.get("features")
+            if isinstance(offered, list):
+                session.features = frozenset(f for f in offered[:8] if isinstance(f, str))
             session.sock.settimeout(None)      # C9: after JOIN_ACCEPT
             if self._last_frame_size is None:
                 self._probe_frame()
@@ -484,8 +656,11 @@ class HostServer:
                     "screen_width": width,
                     "screen_height": height,
                     "fps": config.TARGET_FPS,
+                    "features": [config.TELEMETRY_FEATURE],   # extension: dashboard telemetry
             }):
                 return False
+            if self._tel_interest and config.TELEMETRY_FEATURE in session.features:
+                self._send(session, {"type": "TELEMETRY_SUBSCRIBE", "interval": self._tel_interest})
             if self._last_frame is not None:
                 session.outbox.put_latest(self._last_frame)   # no blank window (8.2)
             # Only now may the capture loop put frames into this session's slot,
@@ -499,6 +674,11 @@ class HostServer:
     def _dispatch(self, session, msg):
         """Handle one decoded Viewer message. Returns False to end the session."""
         mtype = msg.get("type")
+        if mtype in ("TELEMETRY", "TELEMETRY_SUBSCRIBE"):
+            # Optional dashboard data must never end a sharing session: a malformed or
+            # unwanted telemetry message is ignored (and noted), unlike core messages.
+            self._on_telemetry_message(session, msg)
+            return True
         if protocol.validate_message(msg, protocol.VIEWER_TO_HOST) is not None:
             self._try_send_error(session, "unsupported_message")
             return False
@@ -507,6 +687,9 @@ class HostServer:
             return False
         if mtype == "DISCONNECT":
             return False
+        if mtype == "PONG":
+            session.on_pong(msg["id"], time.monotonic())
+            return True
         if mtype == "CONTROL_REQUEST":
             decision, reason = self.perm.request(session.id)
             if decision == "deny":
@@ -518,12 +701,16 @@ class HostServer:
             if self.perm.release(session.id):
                 self.remote_input.release_all()
                 self._broadcast_status()
+            elif self.perm.cancel_pending(session.id):
+                self._emit("log", "%s cancelled the control request" % session.display)
+                self._broadcast_status()       # Host Approve/Deny buttons disable
             return True
         if mtype in INPUT_TYPES:
             # Permission is re-checked for EVERY input event (rule 6.3 #8).
-            if not self.perm.is_active(session.id):
-                return True                    # stale input after revoke: dropped silently
-            result = self.remote_input.handle(msg, True)
+            # The callable is evaluated inside input_lock (see RemoteInput.handle),
+            # so revoke_control() cannot interleave between check and injection.
+            result = self.remote_input.handle(
+                msg, lambda: self.perm.is_active(session.id))
             if result == "rejected":
                 # Well-formed message with bad values: answer invalid_input and keep
                 # the session open (section 5.8).
@@ -534,22 +721,72 @@ class HostServer:
             return True
         return True
 
+    def _on_telemetry_message(self, session, msg):
+        if config.TELEMETRY_FEATURE not in session.features:
+            return                             # a Viewer that never announced the feature
+        if protocol.validate_message(msg, protocol.VIEWER_TO_HOST) is not None:
+            session.peer_tel.fail("malformed %s message" % msg.get("type"))
+            return
+        if msg["type"] == "TELEMETRY_SUBSCRIBE":
+            with session._tel_lock:
+                session.tel_sub.set(msg["interval"])
+        else:
+            self._on_viewer_telemetry(session, msg)
+
+    def _on_viewer_telemetry(self, session, msg):
+        """Keep the Viewer's own machine data for the dashboard. Only accepted when this
+        Host asked for it, from a Viewer that announced the feature, and at most twice
+        a second, so a misbehaving Viewer cannot make the reader thread busy."""
+        now = time.monotonic()
+        if not self._tel_interest or config.TELEMETRY_FEATURE not in session.features:
+            return
+        last = session.peer_tel.received_at
+        if last is not None and now - last < 0.5:
+            return
+        try:
+            parsed = telemetry.parse_message(msg)
+            if parsed["role"] != "viewer":
+                raise telemetry.TelemetryError("wrong role")
+        except telemetry.TelemetryError as exc:
+            session.peer_tel.fail(str(exc))
+            return
+        except Exception as exc:            # telemetry is optional: whatever it does, never end the session
+            session.peer_tel.fail("unexpected: %s" % type(exc).__name__)
+            return
+        session.peer_tel.interval = self._tel_interest
+        session.peer_tel.update(parsed, now)
+
     def _capture_loop(self, stop_event):
         source = None
+        failures = 0
         try:
-            source = self._frame_factory()
+            try:
+                source = self._frame_factory()
+            except Exception as exc:
+                logger.exception("screen capture could not start")
+                self._emit("warning", "Screen capture could not start: %s" % exc)
+                return
             pacer = screen_capture.FramePacer(config.TARGET_FPS)
             while not stop_event.is_set():
                 if not self._any_authenticated():
                     time.sleep(0.2)            # idle while nobody watches (6.1)
                     continue
                 pacer.wait()
+                self._send_pings()
                 try:
                     result = source()
                 except Exception:
                     logger.exception("screen capture failed")
+                    failures += 1
+                    if failures == 5:          # warn once, not on every retry
+                        self._emit("warning", "Screen capture keeps failing; Viewers receive no new frames")
+                    if failures % config.CAPTURE_RECREATE_AFTER == 0:
+                        # A long-running mss handle can stay broken on Windows (display
+                        # change, GetDIBits failures); a fresh one often works again.
+                        source = self._recreate_source(source)
                     time.sleep(0.5)
                     continue
+                failures = 0
                 if result is None:
                     continue
                 data, size = result
@@ -567,10 +804,27 @@ class HostServer:
             if source is not None and hasattr(source, "close"):
                 source.close()
 
+    def _recreate_source(self, old):
+        """A new frame source after repeated failures; the old one is kept if the factory
+        raises, so a transient error cannot leave the loop with no source at all."""
+        try:
+            new = self._frame_factory()
+        except Exception:
+            logger.exception("could not recreate the screen capture source; keeping the old one")
+            return old
+        if hasattr(old, "close"):
+            try:
+                old.close()
+            except Exception:
+                logger.debug("closing the old capture source failed", exc_info=True)
+        logger.info("screen capture source recreated")
+        return new
+
     # ---------------- helpers ----------------
 
     def _probe_frame(self):
-        """One-shot capture so a first JOIN_ACCEPT can carry the real frame size."""
+        """One-shot capture so a first JOIN_ACCEPT can carry the real frame size.
+        Returns None on success or an error string."""
         try:
             source = self._frame_factory()
             try:
@@ -581,8 +835,30 @@ class HostServer:
             if result is not None:
                 with self._frame_lock:
                     self._last_frame, self._last_frame_size = result
-        except Exception:
+            return None
+        except Exception as exc:
             logger.warning("initial frame probe failed", exc_info=True)
+            return str(exc) or type(exc).__name__
+
+    def _send_pings(self):
+        now = time.monotonic()
+        with self._sessions_lock:
+            sessions = [s for s in self._sessions.values() if s.authenticated]
+        for session in sessions:
+            if session.send_stalled(now, config.SEND_STALL_TIMEOUT):
+                if not session.reaping:        # once: this runs on every captured frame
+                    session.reaping = True
+                    # The writer is stuck inside sendall to a peer that stopped reading. TCP
+                    # alone would keep this open for minutes, and the stuck writer also stops
+                    # the PINGs, so close it here; the close wakes the blocked sendall.
+                    self._emit("log", "Viewer '%s' stopped reading for %.0f s; disconnecting"
+                               % (session.display, config.SEND_STALL_TIMEOUT))
+                    threading.Thread(target=self._cleanup_session, args=(session, "send stalled"),
+                                     name="reap-" + session.id, daemon=True).start()
+                continue
+            message = session.make_ping(now)
+            if message is not None:
+                self._send(session, message)
 
     def _any_authenticated(self):
         with self._sessions_lock:
@@ -634,6 +910,9 @@ class HostServer:
     def _cleanup_session(self, session, reason):
         if not session.mark_cleaned():
             return
+        timer = session.join_timer
+        if timer is not None:
+            timer.cancel()
         session.close()
         with self._sessions_lock:
             self._sessions.pop(session.id, None)
@@ -642,7 +921,11 @@ class HostServer:
             self.remote_input.release_all()    # held keys/buttons released (9.5)
         if session.authenticated:
             self._emit("log", "Viewer '%s' disconnected (%s)" % (session.name, reason))
-        self._broadcast_status()
+            self._broadcast_status()           # S-2: a never-joined socket changes nothing
+            if not self._any_authenticated():
+                # The capture loop idles with no Viewer, so nobody else would clear
+                # the Host table and totals.
+                self._emit("stats", {"viewers": [], "fps": 0.0, "kbps": 0.0})
 
     def _emit(self, kind, data):
         self.events.put((kind, data))

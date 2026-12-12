@@ -1,5 +1,7 @@
 # Test Results — recorded honestly (section 0, rule 11)
 
+Current suite: 440 tests (421 plus the 19 in `tests/test_robustness.py`; sections 1, 6 and 9 describe earlier builds; the 127-test breakdown is in SETUP_GUIDE.md). Last full Windows run: **440 tests, OK, 4 skipped** on Windows 11 / Python 3.15.2 with the project `.venv` (2026-12-07, 187.386 s).
+
 Nothing below was invented. Every line states what was actually run, where, and
 what happened. Items marked **[U]** have **not** been run on the real Windows
 laptops and must be tested there before the demonstration.
@@ -540,3 +542,140 @@ key presses), not by synthetic messages inside the app.
 - Wireshark `.pcapng` capture of the application traffic — **`[U]`**.
 - The section 11.4 FIN-sequence proof on the wire — **`[U]`**.
 
+## 13. Audit defects DEF-1..DEF-6 fixed on branch `fix/audit-defects` (2026-11-24)
+
+Patch from the audit fix guide (section 3) applied with `git apply` (checked
+first with `git apply --check`, exit 0); the 16 tests of section 4 added as
+`tests/test_audit_fixes.py`. Windows laptop, Python 3.15.2, project venv.
+
+| Command | Result |
+| --- | --- |
+| `.venv\Scripts\python.exe -m unittest discover -s tests` | `Ran 80 tests in 27.993s` → `OK` (64 old + 16 new) |
+| `.venv\Scripts\python.exe -m compileall -q src tests demo` | exit 0 |
+| red — `git stash push -- src`, then `python -m unittest tests.test_audit_fixes` | `Ran 16 tests in 16.553s` → `FAILED (failures=12, errors=3)` = 15 of 16 fail, the third-Viewer guard passes (exactly as the guide states) |
+| green — `git stash pop`, then `python -m unittest tests.test_audit_fixes` | `Ran 16 tests in 8.407s` → `OK` |
+
+Live GUI checks on this laptop (windows-mcp screenshots; **control was never
+granted**):
+
+| Check | Observed |
+| --- | --- |
+| DEF-5, Host *Start Sharing* with real capture | state `listening`, TCP 5000 on all interfaces, address `192.168.164.112`, log `Sharing started; listening on TCP port 5000` — no capture-probe error |
+| Viewer Connect over loopback | state `view-only`, live frames on the canvas, Host log `Viewer 'LAPTOP-NHODPEG5' connected from 127.0.0.1:56745` |
+| M-1 / DEF-3, *Request Control* then *Cancel Request* | while pending the Viewer button read `Cancel Request`; after the click the Viewer returned to `view-only` and the Host logged `LAPTOP-NHODPEG5 cancelled the control request`; pending cleared, Approve/Deny greyed out again |
+| M-4 / DEF-6, Viewer disconnect | table row cleared, log shows `Viewer 'LAPTOP-NHODPEG5' disconnected (writer exited)` — this run also exposed the negative-`Total` bug, fixed below |
+
+**New finding (found by the M-4 check above; fixed on the same branch):**
+after the last Viewer leaves, the Host `Total:` line could show a negative rate
+(example: `Total: -3957.7 FPS, -370228.4 KB/s`) and stayed that way while idle.
+Cause: `stats_snapshot()` in `server.py` subtracts `_stats_mark`, which still
+holds the departed Viewer's cumulative counters, so the capture tick that races
+the disconnect emitted negative `fps`/`kbps` after the DEF-6 empty-stats event
+and overwrote it. The table row cleared; the Total line did not.
+
+Fixed by clamping both rates at `0.0` (a rate of sent data can never be
+negative), red→green:
+
+| Step | Result |
+| --- | --- |
+| red — `python -m unittest tests.test_stats_rates` before the fix | `Ran 2 tests` → `FAILED (failures=2)`, e.g. `AssertionError: -9345824.910784228 not greater than or equal to 0.0` |
+| fix — `max(0.0, ...)` on both rates in `stats_snapshot()` (`src/screenshare/server.py`) | — |
+| green — `python -m unittest tests.test_stats_rates` | `Ran 2 tests` → `OK` |
+| full suite | `Ran 82 tests in 27.875s` → `OK`, `compileall` exit 0 |
+| live re-check (windows-mcp, two connect/disconnect cycles) | while streaming `Total: 5.0 FPS, 429.5 KB/s`; after each disconnect, and again 6 s later: `Total: 0.0 FPS, 0.0 KB/s` — never negative. M-4 now fully met on this laptop |
+
+Still **[U]** (audit fix guide, section 6): M-2 `Test-NetConnection` from a
+second machine, M-3 capture-failure message when capture really fails, M-5
+revoke-while-typing on two laptops, M-6 Python 3.10, M-7 / E-1..E-8 (two or
+three laptops, Wireshark `.pcapng`, FIN proof, flow-control run, firewall rule
+on the second machine, 150 % scaling).
+
+## 14. Extension and Menu — live Windows results (2026-11-26)
+
+Run on this Windows laptop with windows-mcp screenshots as evidence; control was
+never granted. Branch `feat/transport-dashboard`, suite at the time: 127 tests
+`OK (skipped=1)`.
+
+| Check | Observed |
+| --- | --- |
+| Menu bar | one `Menu` button on the Host and on the Viewer: `Demo ▸` (Demo guide (6 steps)..., Save evidence snapshot..., Copy Wireshark filter ▸), `Transport Dashboard`, `Settings...`. The old two Host buttons are gone |
+| Host settings | 6 rows; opens while idle and refuses while sharing: `Stop sharing before changing settings.` |
+| Viewer settings | 3 rows including *Slow Viewer delay (ms)*; refuses while connected: `Disconnect before changing settings.` |
+| Transport dashboard | opens from the Host menu with dashes while idle and filled columns (Connected / Frames / Bytes) while sharing |
+| Demo guide step 1 (connections) | `[OK] 2 Viewer(s): 127.0.0.1:61566, 127.0.0.1:60242` |
+| Demo guide step 3 (ack/seq) | `[OK] in flight 0 B, 0 B; TCP RTT 0.27 ms, 0.13 ms` |
+| Demo guide step 4 (flow control) | `[OK] frames skipped: LAPTOP-NHODPEG5=309; smallest send window 0 B`, with the second Viewer reconnected at a 300 ms slow delay |
+| Demo guide step 5 (error control) | `[..] 0 retransmitted` — stays open on purpose, no loss was caused |
+| Evidence snapshot | *Save evidence snapshot...* wrote the file and it was read back: 6 check lines plus a per-Viewer table (App RTT 0.97 ms / 1980.08 ms, TCP RTT 0.27 ms / 0.13 ms, frames skipped 0 / 309) |
+| Earlier extension run | App RTT 0.58–1.46 ms, TCP RTT 0.15–0.29 ms, slow Viewer 1759.75 ms per frame / 1743 frames skipped / send window 0 B, pcap report 0 retransmissions |
+| Retransmission with real loss | **`[U]` not measured live** (needs Wi-Fi off 3–5 s or Clumsy on two laptops) |
+
+
+## 10. Network Stack Dashboard (recorded 2026-11-28)
+
+Environment: Linux sandbox, Python 3.12 and 3.10, Tk under Xvfb, real TCP sockets on 127.0.0.1. Windows-only sources were **not** run (see **[U]** list in `docs/DASHBOARD_IMPLEMENTATION.md` section 6).
+
+| Run | Result |
+|---|---|
+| `python -m unittest discover -s tests`, Python 3.12 + Tk | 230 tests OK |
+| same, Python 3.10 + Tk | 230 tests OK |
+| same, no display | 230 run, 20 skipped (GUI), OK |
+| New groups: telemetry 18, system_network 26, netstack_model_view 32, telemetry_wire 11 (real sockets), stack_dashboard_gui 6 | all OK |
+
+Not covered by any automated test: real PowerShell output, IP Helper and Native Wi-Fi calls on Windows, DPI scaling, two real computers, collector CPU cost on the student's laptop.
+
+## Robustness series (post-v5 audit)
+
+Run on Linux (Python 3.12 with Tk under Xvfb; Python 3.10; no display), 2026-12-05:
+
+| Run | Result |
+|---|---|
+| 3.12 + Xvfb, full suite | 440 tests, OK |
+| 3.10, no Tk | 440 tests, OK, 132 skipped (GUI tests) |
+| 3.12, no display | 440 tests, OK, 132 skipped (GUI tests) |
+
+Every new test in `tests/test_robustness.py` was also run against the unfixed code and fails
+there (red), then passes with the fix (green). The slow-viewer test passes on both: it is the
+guard that the stall rule does not disconnect a slow but reading Viewer.
+
+Windows 11 / Python 3.15.2, 2026-12-07 (real Host on port 5000, local Viewer):
+
+| Check | Result |
+|---|---|
+| full suite with the fixes | 440 tests, OK (4 skipped) |
+| `tests.test_robustness` alone | 19 tests, OK |
+| new tests against unfixed `e2a967c` | FAILED (failures=9, errors=7); 3 pass |
+| live check, `tools/verify_robustness_live.py` | PASS trickle 10.5 s (deadline 10 s); PASS nested; PASS after; PASS stall |
+| legacy tables at the default window size | every heading readable, a horizontal scrollbar under both tables |
+
+U1 follow-up: a ttk Treeview shrinks columns down to `minwidth`, so the first fix still
+clipped headings side-by-side at the default window size. `minwidth` now equals the
+heading-derived width, and the test checks `min(width, minwidth)`.
+
+One full-suite run failed 5 `EndToEndFlow` joins while leftover app processes held port-5000
+state. The same run also failed on clean `HEAD`; after those processes were stopped the class
+passed 6/6 and the full suite passed, so those failures were environmental, not from the fixes.
+
+Still **[U]**: a real two-laptop run, and recovery of a broken `mss` handle (cannot be
+reproduced here).
+
+## v7 verification (Windows)
+
+Recorded on the v7 branch after the five v7 patches were applied (branch `fix/v7-hardening`):
+
+| Check | Result |
+|---|---|
+| Command | `.\.venv\Scripts\python.exe -m unittest discover -s tests -t .` |
+| Result | Ran 444 tests in 201.605s, OK (skipped=4) |
+| Interpreter and Pillow | Python 3.15.2, Pillow 13.0.0 |
+| Red-green on the unfixed source | on `657bb3f` src the 4 new tests give FAILED (failures=4, errors=1); with the fix, OK |
+
+Live check on one machine (loopback, Host + one Viewer):
+
+1. connect: PASS
+2. approved control and revoke: PASS
+3. dashboard on both sides: PASS
+4. Viewer closed mid-stream, Host kept running: PASS
+
+Not verified: two separate computers, Snyk dependency scan (tool could not resolve the
+project), ruff (not installed).
