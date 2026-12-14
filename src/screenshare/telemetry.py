@@ -49,6 +49,9 @@ MAX_KEYS = 64
 MAX_ITEMS = 64
 MAX_STRING = 400
 MAX_KEY = 48
+# A real counter fits 64 bits. A larger integer from the peer is not a measurement, and
+# float(int) overflows above about 1e308, which would stop the dashboard from updating.
+INT_MIN, INT_MAX = -2 ** 63, 2 ** 64 - 1
 
 
 class TelemetryError(ValueError):
@@ -146,7 +149,7 @@ def sanitize(value, depth=0):
     if value is None or isinstance(value, bool):
         return value
     if isinstance(value, int):
-        return value
+        return value if INT_MIN <= value <= INT_MAX else None
     if isinstance(value, float):
         return value if math.isfinite(value) else None
     if isinstance(value, str):
