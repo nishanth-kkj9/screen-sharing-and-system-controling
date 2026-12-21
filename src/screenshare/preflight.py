@@ -14,7 +14,7 @@ import sys
 # (import name, pip name, version spec) - must equal pyproject.toml [project].dependencies
 REQUIRED = (
     ("mss", "mss", "mss>=10.2,<11"),
-    ("PIL", "Pillow", "Pillow>=10.3.0,<12"),
+    ("PIL", "Pillow", "Pillow>=10.3.0,<14"),
     ("pyautogui", "PyAutoGUI", "PyAutoGUI>=0.9.54,<1"),
 )
 _PIP_NAMES = {mod: pip for mod, pip, _spec in REQUIRED}
