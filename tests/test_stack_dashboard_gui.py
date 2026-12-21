@@ -126,8 +126,14 @@ class Dashboard(unittest.TestCase):
         pump()
         panel = dash.panels["application"]["local"]
         wide_cols = panel._cols
+        # Tk can ignore a geometry change until it has been laid out once (on a
+        # slow or hidden window the first pump may be too short), so verify the
+        # shrink actually happened and wait a little longer if it did not.
         dash.geometry("900x560")
-        pump()
+        for _ in range(15):
+            pump()
+            if panel._cols < wide_cols or panel._cols == 1:
+                break
         self.assertLess(panel._cols, wide_cols)          # the shrink must re-flow the grid
         clipped = []
         for widget in walk(panel):

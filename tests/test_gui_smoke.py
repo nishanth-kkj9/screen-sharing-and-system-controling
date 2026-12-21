@@ -169,6 +169,24 @@ class GuiSmoke(unittest.TestCase):
             self.assertIn("6. Evidence and report", fh.read())
         win.demo.destroy()
 
+    def test_window_icon_is_set_on_host_and_viewer(self):
+        from screenshare import gui
+        from screenshare.client import ViewerClient
+        win = self.host()
+        self.assertIsNotNone(win._icon)
+        self.assertEqual((win._icon.width(), win._icon.height()), (32, 32))
+        root2 = tk.Tk()
+        root2.withdraw()
+        try:
+            viewer = gui.ViewerWindow(root2, lambda ev: ViewerClient(ev, "pc"))
+            self.assertIsNotNone(viewer._icon)
+            viewer._alive = False
+            viewer.stack.shutdown()
+            root2.after_cancel(viewer._after_id)
+            root2.after_cancel(viewer._frames_after_id)
+        finally:
+            root2.destroy()
+
 
 if __name__ == "__main__":
     unittest.main()

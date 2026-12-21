@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="270 200 504 504"
+  width="504"
+  height="504"
+  role="img"
+  aria-labelledby="iconTitle iconDesc">
+  <title id="iconTitle">ScreenShare</title>
+  <desc id="iconDesc">
+    The ScreenShare app tile: a deep blue rounded square containing a chrome
+    monitor and an aqua metallic mouse pointer.
+  </desc>
+
+  <defs>
+    <style>
+      .float { animation: floatY 7s ease-in-out infinite; }
+      @keyframes floatY {
+        0%, 100% { transform: translateY(0); }
+        50%      { transform: translateY(-8px); }
+      }
+
+      .symbols {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: symbolPulse 7s ease-in-out infinite;
+      }
+      @keyframes symbolPulse {
+        0%, 100% { transform: scale(1); }
+        50%      { transform: scale(1.016); }
+      }
+
+      .pointer {
+        transform-box: fill-box;
+        transform-origin: 20% 10%;
+        animation: pointerMove 5s ease-in-out infinite;
+      }
+      @keyframes pointerMove {
+        0%, 100% { transform: translate(0, 0) rotate(0deg); }
+        50%      { transform: translate(-7px, -6px) rotate(-1.6deg); }
+      }
+
+      .sheen { animation: sheenSweep 6.5s cubic-bezier(.45, .05, .25, 1) infinite; }
+      @keyframes sheenSweep {
+        0%        { transform: translateX(0); }
+        55%, 100% { transform: translateX(1200px); }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .float, .symbols, .pointer, .sheen { animation: none !important; }
+      }
+    </style>
+
+    <linearGradient id="iconOuter" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%"   stop-color="#7ea3e8"/>
+      <stop offset="18%"  stop-color="#4a72c4"/>
+      <stop offset="52%"  stop-color="#1c3470"/>
+      <stop offset="100%" stop-color="#091226"/>
+    </linearGradient>
+
+    <linearGradient id="iconFace" x1="10%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%"   stop-color="#4f7bc9"/>
+      <stop offset="19%"  stop-color="#3a5fae"/>
+      <stop offset="47%"  stop-color="#233f7c"/>
+      <stop offset="77%"  stop-color="#142650"/>
+      <stop offset="100%" stop-color="#0a1330"/>
+    </linearGradient>
+
+    <linearGradient id="iconSheen" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%"   stop-color="#ffffff" stop-opacity=".18"/>
+      <stop offset="30%"  stop-color="#ffffff" stop-opacity=".04"/>
+      <stop offset="60%"  stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity=".18"/>
+    </linearGradient>
+
+    <radialGradient id="iconBottomGlow" cx="50%" cy="100%" r="70%">
+      <stop offset="0%"   stop-color="#2ea8e8" stop-opacity=".32"/>
+      <stop offset="55%"  stop-color="#1f5fae" stop-opacity=".10"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="monMetal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%"   stop-color="#f1f7ff"/>
+      <stop offset="18%"  stop-color="#cfe0f7"/>
+      <stop offset="42%"  stop-color="#93b2dc"/>
+      <stop offset="66%"  stop-color="#5a7db0"/>
+      <stop offset="100%" stop-color="#2f4a78"/>
+    </linearGradient>
+
+    <linearGradient id="monHighlight" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%"   stop-color="#ffffff" stop-opacity=".65"/>
+      <stop offset="45%"  stop-color="#ffffff" stop-opacity=".08"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity=".45"/>
+    </linearGradient>
+
+    <linearGradient id="monInner" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%"   stop-color="#12306a"/>
+      <stop offset="60%"  stop-color="#0b1c42"/>
+      <stop offset="100%" stop-color="#060e24"/>
+    </linearGradient>
+
+    <radialGradient id="screenGlow" cx="30%" cy="25%" r="80%">
+      <stop offset="0%"   stop-color="#33d1e6" stop-opacity=".55"/>
+      <stop offset="55%"  stop-color="#1a6fd0" stop-opacity=".12"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="standMetal" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%"   stop-color="#6d8cbf"/>
+      <stop offset="45%"  stop-color="#e3eeff"/>
+      <stop offset="100%" stop-color="#5a79ab"/>
+    </linearGradient>
+
+    <linearGradient id="pointerMetal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%"   stop-color="#e4fffb"/>
+      <stop offset="20%"  stop-color="#9cf2ea"/>
+      <stop offset="44%"  stop-color="#47cdca"/>
+      <stop offset="72%"  stop-color="#1f8f9e"/>
+      <stop offset="100%" stop-color="#0f5566"/>
+    </linearGradient>
+
+    <linearGradient id="pointerHighlight" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%"   stop-color="#ffffff" stop-opacity=".55"/>
+      <stop offset="35%"  stop-color="#ffffff" stop-opacity=".08"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity=".20"/>
+    </linearGradient>
+
+    <linearGradient id="sheenGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0"    stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.38" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.50" stop-color="#ffffff" stop-opacity=".70"/>
+      <stop offset="0.62" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="1"    stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <filter id="iconShadow" x="-40%" y="-40%" width="180%" height="200%">
+      <feDropShadow dx="0" dy="19" stdDeviation="18" flood-color="#000000" flood-opacity=".82"/>
+    </filter>
+
+    <filter id="symbolShadow" x="-35%" y="-35%" width="170%" height="190%">
+      <feDropShadow dx="5" dy="8" stdDeviation="6" flood-color="#000000" flood-opacity=".78"/>
+    </filter>
+
+    <clipPath id="iconClip">
+      <rect x="341" y="273" width="342" height="342" rx="77"/>
+    </clipPath>
+  </defs>
+
+  <!-- FLOATING ICON GROUP -->
+  <g class="float">
+    <g filter="url(#iconShadow)">
+      <rect x="337" y="269" width="350" height="350" rx="80" fill="url(#iconOuter)"/>
+      <rect x="341" y="273" width="342" height="342" rx="77" fill="url(#iconFace)"/>
+      <rect x="341" y="273" width="342" height="342" rx="77" fill="url(#iconSheen)"/>
+      <rect x="341" y="273" width="342" height="342" rx="77" fill="url(#iconBottomGlow)"/>
+      <rect x="341" y="273" width="342" height="342" rx="77"
+            fill="none" stroke="#c9dcf5" stroke-opacity=".42" stroke-width="2"/>
+      <path d="M 362 570 C 390 595 426 606 462 608 L 578 608
+               C 625 604 655 584 671 558"
+            fill="none" stroke="#081020" stroke-opacity=".50" stroke-width="3"
+            stroke-linecap="round"/>
+    </g>
+
+    <g clip-path="url(#iconClip)">
+      <g class="sheen" opacity=".40">
+        <rect x="-300" y="140" width="150" height="620"
+              fill="url(#sheenGrad)" transform="skewX(-18)"/>
+      </g>
+    </g>
+
+    <g class="symbols">
+      <g filter="url(#symbolShadow)">
+        <!-- Monitor -->
+        <g class="monitor">
+          <path d="M 486 520 H 528 L 538 548 H 476 Z"
+                fill="url(#standMetal)" stroke="#101a33" stroke-width="6"
+                stroke-linejoin="round"/>
+          <rect x="450" y="542" width="124" height="18" rx="9"
+                fill="url(#monMetal)" stroke="#101a33" stroke-width="6"
+                stroke-linejoin="round"/>
+          <rect x="370" y="334" width="274" height="190" rx="28"
+                fill="url(#monMetal)" stroke="#101a33" stroke-width="8"
+                stroke-linejoin="round"/>
+          <rect x="390" y="354" width="234" height="150" rx="14" fill="url(#monInner)"/>
+          <rect x="390" y="354" width="234" height="150" rx="14" fill="url(#screenGlow)"/>
+          <path d="M 377 366 Q 377 341 402 341 L 616 341"
+                fill="none" stroke="url(#monHighlight)" stroke-width="4"
+                stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="406" y="370" width="70" height="8" rx="4" fill="#7ff0ff" opacity=".45"/>
+          <rect x="406" y="386" width="44" height="8" rx="4" fill="#7ff0ff" opacity=".25"/>
+        </g>
+
+        <!-- Pointer -->
+        <g class="pointer">
+          <path d="M 532 396 L 657 466 L 612 480 L 649 529 L 615 556 L 577 506 L 555 547 Z"
+                fill="url(#pointerMetal)" stroke="#0a2a33" stroke-width="6"
+                stroke-linejoin="round" paint-order="stroke fill"/>
+          <path d="M 540 410 L 636 464 L 600 474 Z"
+                fill="url(#pointerHighlight)" opacity=".75"/>
+          <ellipse cx="571" cy="505" rx="9" ry="22" fill="#ffffff" opacity=".16"
+                   transform="rotate(-32 571 505)"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -14,8 +14,8 @@ import sys
 # (import name, pip name, version spec) - must equal pyproject.toml [project].dependencies
 REQUIRED = (
     ("mss", "mss", "mss>=10.2,<11"),
-    ("PIL", "Pillow", "Pillow>=10.3.0"),
-    ("pyautogui", "PyAutoGUI", "PyAutoGUI>=0.9.54"),
+    ("PIL", "Pillow", "Pillow>=10.3.0,<12"),
+    ("pyautogui", "PyAutoGUI", "PyAutoGUI>=0.9.54,<1"),
 )
 _PIP_NAMES = {mod: pip for mod, pip, _spec in REQUIRED}
 
@@ -117,15 +117,23 @@ def _console_ask(text):
 
 def _gui_say(text):
     print(text)
+    root = None
     try:
         import tkinter
         from tkinter import messagebox
         root = tkinter.Tk()
         root.withdraw()
         messagebox.showwarning("Screen Share", text, parent=root)
-        root.destroy()
     except Exception:
         pass
+    finally:
+        # Close the hidden root even when the dialog failed, so a refused dialog
+        # does not leave a Tk window blocking the rest of start-up.
+        if root is not None:
+            try:
+                root.destroy()
+            except Exception:
+                pass
 
 
 def ensure(check=missing_packages, ask=_gui_ask, install_fn=install, say=_gui_say, tools=missing_tools):
