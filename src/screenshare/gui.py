@@ -12,6 +12,7 @@ from tkinter import font as tkfont
 from screenshare import client as client_mod
 from screenshare import config
 from screenshare import demo_guide
+from screenshare import icon as icon_mod
 from screenshare import settings
 from screenshare import stack_controller
 from screenshare import stack_dashboard
@@ -39,6 +40,7 @@ class HostWindow:
         self.events = queue.Queue()
         self.server = server_factory(self.events)
         root.title(self._title())
+        self._icon = icon_mod.apply(root)
         root.minsize(780, 650)
         self.demo = None
         self._build_menu()
@@ -316,9 +318,23 @@ class HostWindow:
         # 'invalid command name' on the console as the app exits.
         if self._after_id is not None:
             self.root.after_cancel(self._after_id)
-        self.stack.shutdown()
-        self.server.stop_sharing()
-        self.root.destroy()
+        try:
+            self.stack.shutdown()
+            self.server.stop_sharing()
+        except Exception:
+            logger.exception("error while closing the Host window")
+        finally:
+            # The window must close even if a cleanup step above failed, and no
+            # polling timer may be left to fire on a destroyed root.
+            try:
+                if self._after_id is not None:
+                    self.root.after_cancel(self._after_id)
+            except Exception:
+                pass
+            try:
+                self.root.destroy()
+            except Exception:
+                pass
 
     # ---------- event draining ----------
 
@@ -842,6 +858,7 @@ class ViewerWindow:
         self.events = queue.Queue()
         self.client = client_factory(self.events)
         root.title("Screen Share - Viewer")
+        self._icon = icon_mod.apply(root)
         root.minsize(720, 540)
         style = ttk.Style(root)
         base = tkfont.nametofont("TkDefaultFont")
@@ -1078,9 +1095,24 @@ class ViewerWindow:
         for after_id in (self._after_id, self._frames_after_id):
             if after_id is not None:
                 self.root.after_cancel(after_id)
-        self.stack.shutdown()
-        self.client.disconnect(graceful=False)
-        self.root.destroy()
+        try:
+            self.stack.shutdown()
+            self.client.disconnect(graceful=False)
+        except Exception:
+            logger.exception("error while closing the Viewer window")
+        finally:
+            # The window must close even if a cleanup step above failed; cancel
+            # again so no polling timer survives on a destroyed root.
+            for after_id in (self._after_id, self._frames_after_id):
+                try:
+                    if after_id is not None:
+                        self.root.after_cancel(after_id)
+                except Exception:
+                    pass
+            try:
+                self.root.destroy()
+            except Exception:
+                pass
 
     # ---------- event draining ----------
 
@@ -1199,9 +1231,9 @@ def _lan_ip_guess():
 
 def run_host():
     settings.apply(settings.load(), config)     # saved port, FPS, quality, limits
-    root = tk.Tk()
-    HostWindow(root, lambda events: _build_server(events))
-    root.mainloop()
+    from screenshare import safeui
+    return safeui.run_gui(
+        lambda root: HostWindow(root, lambda events: _build_server(events)))
 
 
 def _build_server(events):
@@ -1211,9 +1243,9 @@ def _build_server(events):
 
 def run_viewer():
     settings.apply(settings.load(), config)
-    root = tk.Tk()
-    ViewerWindow(root, lambda events: _build_client(events))
-    root.mainloop()
+    from screenshare import safeui
+    return safeui.run_gui(
+        lambda root: ViewerWindow(root, lambda events: _build_client(events)))
 
 
 def _build_client(events):
