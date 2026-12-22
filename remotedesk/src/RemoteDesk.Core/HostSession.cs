@@ -44,8 +44,26 @@ public enum HostEvent
 public sealed class HostSession : ISessionStateMachine<HostState, HostEvent>
 {
     private readonly ViewerRegistry _viewers = new();
+    private HostState _state = HostState.Stopped;
 
-    public HostState State { get; private set; } = HostState.Stopped;
+    public HostState State
+    {
+        get => _state;
+        private set
+        {
+            _state = value;
+
+            // Invariant: a Host that is not Active has no Viewers and no controller.
+            if (value != HostState.Active)
+            {
+                _viewers.EndControl();
+                foreach (var viewer in _viewers.Viewers.ToList())
+                {
+                    _viewers.Disconnect(viewer);
+                }
+            }
+        }
+    }
 
     public IReadOnlyList<string> Viewers => _viewers.Viewers;
 
@@ -60,7 +78,7 @@ public sealed class HostSession : ISessionStateMachine<HostState, HostEvent>
             return TransitionResult.Rejected;
         }
 
-        Enter(@event, next.Value);
+        State = next.Value;
         return TransitionResult.Allowed;
     }
 
@@ -143,26 +161,4 @@ public sealed class HostSession : ISessionStateMachine<HostState, HostEvent>
         _ => null,
     };
 
-    private void Enter(HostEvent @event, HostState next)
-    {
-        // Losing the connection or failing always ends control and drops Viewers.
-        if (@event is HostEvent.ConnectionLost or HostEvent.RuntimeFailed or HostEvent.StartFailed)
-        {
-            _viewers.EndControl();
-            if (@event == HostEvent.ConnectionLost)
-            {
-                foreach (var viewer in _viewers.Viewers.ToList())
-                {
-                    _viewers.Disconnect(viewer);
-                }
-            }
-        }
-
-        if (@event is HostEvent.Stop or HostEvent.Reset or HostEvent.StartFailed)
-        {
-            _viewers.EndControl();
-        }
-
-        State = next;
-    }
 }

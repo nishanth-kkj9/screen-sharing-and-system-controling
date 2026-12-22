@@ -19,6 +19,15 @@ public class HostSessionTests
         return host;
     }
 
+    private static HostSession ActiveWithTwoViewersAndController()
+    {
+        var host = Listening();
+        Assert.Equal(TransitionResult.Allowed, host.ViewerConnected("viewer-1"));
+        Assert.Equal(TransitionResult.Allowed, host.ViewerConnected("viewer-2"));
+        Assert.Equal(TransitionResult.Allowed, host.GrantControl("viewer-1"));
+        return host;
+    }
+
     [Fact]
     public void Starts_stopped()
     {
@@ -178,6 +187,77 @@ public class HostSessionTests
         Assert.Equal(TransitionResult.Allowed, host.ReleaseControl("viewer-1"));
         Assert.Null(host.Controller);
         Assert.Equal(TransitionResult.Rejected, host.ReleaseControl("viewer-1"));
+    }
+
+    [Fact]
+    public void Stop_and_restart_accepts_a_new_viewer()
+    {
+        var host = ActiveWithTwoViewersAndController();
+
+        Assert.Equal(TransitionResult.Allowed, host.Apply(HostEvent.Stop));
+        Assert.Equal(TransitionResult.Allowed, host.Apply(HostEvent.ListenerStopped));
+        Assert.Empty(host.Viewers);
+        Assert.Null(host.Controller);
+
+        Assert.Equal(TransitionResult.Allowed, host.Apply(HostEvent.Start));
+        Assert.Equal(TransitionResult.Allowed, host.Apply(HostEvent.ListenerReady));
+        Assert.Equal(TransitionResult.Allowed, host.ViewerConnected("viewer-3"));
+        Assert.Equal(["viewer-3"], host.Viewers);
+        Assert.Equal(HostState.Active, host.State);
+    }
+
+    [Fact]
+    public void Runtime_failure_and_reset_accepts_a_new_viewer()
+    {
+        var host = ActiveWithTwoViewersAndController();
+
+        Assert.Equal(TransitionResult.Allowed, host.Apply(HostEvent.RuntimeFailed));
+        Assert.Equal(TransitionResult.Allowed, host.Apply(HostEvent.Reset));
+        Assert.Empty(host.Viewers);
+        Assert.Null(host.Controller);
+
+        Assert.Equal(TransitionResult.Allowed, host.Apply(HostEvent.Start));
+        Assert.Equal(TransitionResult.Allowed, host.Apply(HostEvent.ListenerReady));
+        Assert.Equal(TransitionResult.Allowed, host.ViewerConnected("viewer-3"));
+        Assert.Equal(["viewer-3"], host.Viewers);
+        Assert.Equal(HostState.Active, host.State);
+    }
+
+    [Fact]
+    public void All_viewers_left_clears_viewers_and_controller()
+    {
+        var host = ActiveWithTwoViewersAndController();
+
+        Assert.Equal(TransitionResult.Allowed, host.Apply(HostEvent.AllViewersLeft));
+        Assert.Equal(HostState.Listening, host.State);
+        Assert.Empty(host.Viewers);
+        Assert.Null(host.Controller);
+    }
+
+    public static TheoryData<HostEvent> HostEvents()
+    {
+        var events = new TheoryData<HostEvent>();
+        foreach (var @event in Enum.GetValues<HostEvent>())
+        {
+            events.Add(@event);
+        }
+
+        return events;
+    }
+
+    [Theory]
+    [MemberData(nameof(HostEvents))]
+    public void Leaving_Active_clears_viewers_and_controller(HostEvent @event)
+    {
+        var host = ActiveWithTwoViewersAndController();
+
+        host.Apply(@event);
+
+        if (host.State != HostState.Active)
+        {
+            Assert.Empty(host.Viewers);
+            Assert.Null(host.Controller);
+        }
     }
 
     private static HostSession Reach(HostState state)
