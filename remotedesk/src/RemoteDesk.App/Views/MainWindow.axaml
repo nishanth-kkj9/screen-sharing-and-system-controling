@@ -1,0 +1,56 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:RemoteDesk.App.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="900" d:DesignHeight="600"
+        x:Class="RemoteDesk.App.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Width="900" Height="600" MinWidth="720" MinHeight="480"
+        Title="RemoteDesk">
+
+    <Design.DataContext>
+        <vm:MainViewModel />
+    </Design.DataContext>
+
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,16">
+            <Button Content="Home" Command="{Binding ShowHomeCommand}" />
+            <Button Content="Share" Command="{Binding ShowShareCommand}" />
+            <Button Content="Connect" Command="{Binding ShowConnectCommand}" />
+        </StackPanel>
+
+        <ContentControl Content="{Binding Current}">
+            <ContentControl.DataTemplates>
+                <DataTemplate DataType="vm:HomeViewModel">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="{Binding Title}" FontSize="28" FontWeight="Bold" />
+                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" MaxWidth="600" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Share this computer" Command="{Binding ShareThisComputerCommand}" />
+                            <Button Content="Connect to a Host" Command="{Binding ConnectToHostCommand}" />
+                        </StackPanel>
+                    </StackPanel>
+                </DataTemplate>
+
+                <DataTemplate DataType="vm:ShareViewModel">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="{Binding Title}" FontSize="28" FontWeight="Bold" />
+                        <TextBlock Text="{Binding StateText, StringFormat='State: {0}'}" />
+                        <TextBlock Text="{Binding LimitText}" TextWrapping="Wrap" />
+                        <Button Content="{Binding ActionLabel}" IsEnabled="{Binding CanStart}" />
+                    </StackPanel>
+                </DataTemplate>
+
+                <DataTemplate DataType="vm:ConnectViewModel">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="{Binding Title}" FontSize="28" FontWeight="Bold" />
+                        <TextBlock Text="{Binding StateText, StringFormat='State: {0}'}" />
+                        <Button Content="{Binding ActionLabel}" IsEnabled="{Binding CanConnect}" />
+                    </StackPanel>
+                </DataTemplate>
+            </ContentControl.DataTemplates>
+        </ContentControl>
+    </DockPanel>
+</Window>

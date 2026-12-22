@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RemoteDesk.App/RemoteDesk.App.csproj" />
+    <Project Path="src/RemoteDesk.Core/RemoteDesk.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RemoteDesk.Tests/RemoteDesk.Tests.csproj" />
+  </Folder>
+</Solution>

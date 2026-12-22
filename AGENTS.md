@@ -1,5 +1,8 @@
 # AGENTS.md: Network Screen Sharing and Remote Control (VTU BCS502)
 
+## RemoteDesk (C# rewrite)
+Work inside `remotedesk/` follows `remotedesk/AGENTS.md` and `remotedesk/PLAN.md`. The rules below apply only to the Python application.
+
 Marked on the application working (5) and a live demonstration (5). A smaller design that works every time beats a larger one that fails once.
 
 ## Project status (2026-11-26)
